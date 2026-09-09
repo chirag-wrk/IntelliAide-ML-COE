@@ -1,3 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "intelliaide"
+version = "0.1.0"
+description = "IntelliAide — AI-powered Root Cause Analysis for OpenShift must-gather data"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.31.0",
+    "PyYAML>=6.0.0",
+    "google-auth>=2.20.0",
+    "drain3>=0.9.11",
+    "odfpy>=1.4.1",
+]
+
+[project.optional-dependencies]
+export = [
+    "fpdf2>=2.7.0",
+    "matplotlib>=3.8.0",
+    "Pillow>=10.0.0",
+    "python-docx>=1.1.0",
+]
+api = [
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "python-multipart>=0.0.6",
+]
+k8s = [
+    "kubernetes>=28.1.0",
+]
+all = [
+    "intelliaide[export,api,k8s]",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/intelliaide"]
+
 # =============================================================================
 # PEP 8 Tooling Configuration for Version_V1 Python
 # =============================================================================
