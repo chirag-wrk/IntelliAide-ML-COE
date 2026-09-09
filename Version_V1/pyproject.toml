@@ -1,0 +1,54 @@
+# =============================================================================
+# PEP 8 Tooling Configuration for Version_V1 Python
+# =============================================================================
+# Formatters: black (via ruff format) — line-length 88, Python 3.11
+# Linter: ruff — pycodestyle (E/W), pyflakes (F), isort (I)
+#
+# E501 (line-too-long) is intentionally excluded:
+#   black handles code line wrapping; remaining long lines are inside
+#   multi-line string literals (LLM prompt templates) and inline comments
+#   where wrapping would alter prompt content sent to external APIs.
+# E402 (module-import-not-at-top) is intentionally excluded:
+#   Several entrypoints (api.py, worker.py, chat_ui.py, orchestrator_agent.py)
+#   manipulate sys.path before imports — required until library packaging
+#   eliminates the need for runtime path injection.
+# =============================================================================
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I"]
+ignore = [
+    "E501",  # line-too-long — handled by black for code; prompts/comments are exempt
+    "E402",  # module-import-not-at-top — sys.path setup required before imports
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+
+[tool.isort]
+profile = "black"
+line_length = 88
+known_third_party = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "kubernetes",
+    "requests",
+    "yaml",
+    "google",
+    "drain3",
+    "odf",
+    "fpdf",
+    "matplotlib",
+    "PIL",
+    "docx",
+]
