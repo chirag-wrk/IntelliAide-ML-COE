@@ -55,3 +55,4 @@ Thumbs.db
 
 # ── Nested .git (Version_V1 has its own repo) ─────
 Version_V1/.git/
+.cursor/
