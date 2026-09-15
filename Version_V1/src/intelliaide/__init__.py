@@ -30,6 +30,13 @@ from intelliaide.api_run import continue_with_feedback
 from intelliaide.api_check_llm import check_llm_availability
 from intelliaide.api_validate_token_budget import validate_token_budget
 
+# Hydra API for downloading must-gather dumps from Red Hat support cases
+from intelliaide.hydra_client import (
+    HydraClient,
+    HydraAPIError,
+    download_must_gather_from_case,
+)
+
 __all__ = [
     "__version__",
     "IntelliAideConfig",
@@ -43,4 +50,7 @@ __all__ = [
     "continue_with_feedback",
     "check_llm_availability",
     "validate_token_budget",
+    "HydraClient",
+    "HydraAPIError",
+    "download_must_gather_from_case",
 ]

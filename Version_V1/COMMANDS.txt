@@ -1,0 +1,268 @@
+================================================================================
+REAL E2E TESTS - COMPLETE COMMAND REFERENCE
+================================================================================
+
+SETUP (Run once):
+────────────────────────────────────────────────────────────────────────────
+
+export GCP_PROJECT_ID="itpc-ca-b69e82dfde"
+cd /home/skini/Intelliaide/v1-library-scaffold/Version_V1
+
+
+RUN ALL 8 TESTS:
+────────────────────────────────────────────────────────────────────────────
+
+METHOD 1 - Using convenient script:
+./run_real_e2e_tests.sh all
+
+METHOD 2 - Direct pytest:
+pytest tests/integration/test_real_e2e_full_pipeline.py \
+        tests/integration/test_hydra_real_workflow.py \
+        tests/integration/test_real_world_scenarios.py \
+        -v -m real_llm --tb=short
+
+
+RUN INDIVIDUAL TEST GROUPS:
+────────────────────────────────────────────────────────────────────────────
+
+Full Pipeline Tests (4 tests):
+./run_real_e2e_tests.sh pipeline
+
+Hydra Workflow Tests (2 tests):
+./run_real_e2e_tests.sh hydra
+
+Real-World Scenarios (2 tests):
+./run_real_e2e_tests.sh scenarios
+
+
+RUN SINGLE TEST:
+────────────────────────────────────────────────────────────────────────────
+
+Pod Issues:
+pytest tests/integration/test_real_e2e_full_pipeline.py::TestRealE2EFullPipeline::test_complete_pipeline_pod_issues_real_llm -v
+
+Network Issues:
+pytest tests/integration/test_real_e2e_full_pipeline.py::TestRealE2EFullPipeline::test_complete_pipeline_network_issues_real_llm -v
+
+Storage Issues:
+pytest tests/integration/test_real_e2e_full_pipeline.py::TestRealE2EFullPipeline::test_complete_pipeline_storage_issues_real_llm -v
+
+Operator Issues:
+pytest tests/integration/test_real_e2e_full_pipeline.py::TestRealE2EFullPipeline::test_complete_pipeline_operator_degraded_real_llm -v
+
+Case Number Workflow:
+pytest tests/integration/test_hydra_real_workflow.py::TestHydraRealWorkflow::test_case_number_workflow_real_llm -v
+
+Consistency Check:
+pytest tests/integration/test_hydra_real_workflow.py::TestHydraRealWorkflow::test_local_vs_case_workflow_consistency -v
+
+Large File Analysis:
+pytest tests/integration/test_real_world_scenarios.py::TestRealWorldScenarios::test_analyze_50_selected_files_real -v
+
+Multiple Issues:
+pytest tests/integration/test_real_world_scenarios.py::TestRealWorldScenarios::test_detect_multiple_issues_real -v
+
+
+RUN WITH COVERAGE:
+────────────────────────────────────────────────────────────────────────────
+
+./run_real_e2e_tests.sh coverage
+
+# Then view report:
+xdg-open htmlcov/index.html
+
+
+VERBOSE OUTPUT:
+────────────────────────────────────────────────────────────────────────────
+
+pytest tests/integration/test_real_e2e_full_pipeline.py -vv -m real_llm -s
+
+# -vv = very verbose
+# -s = show print output
+# -m real_llm = only run tests marked with @pytest.mark.real_llm
+
+
+RUN TESTS SERIALLY (If memory issues):
+────────────────────────────────────────────────────────────────────────────
+
+pytest tests/integration/test_real_e2e_full_pipeline.py \
+        tests/integration/test_hydra_real_workflow.py \
+        tests/integration/test_real_world_scenarios.py \
+        -v -m real_llm -n 0  # -n 0 disables parallelization
+
+
+RUN TESTS IN PARALLEL (Faster):
+────────────────────────────────────────────────────────────────────────────
+
+# First install: pip install pytest-xdist
+
+pytest tests/integration/test_real_e2e_full_pipeline.py \
+        tests/integration/test_hydra_real_workflow.py \
+        tests/integration/test_real_world_scenarios.py \
+        -v -m real_llm -n 4  # Run with 4 workers
+
+
+RUN SPECIFIC FILE ONLY:
+────────────────────────────────────────────────────────────────────────────
+
+Full Pipeline Tests Only:
+pytest tests/integration/test_real_e2e_full_pipeline.py -v -m real_llm
+
+Hydra Tests Only:
+pytest tests/integration/test_hydra_real_workflow.py -v -m real_llm
+
+Scenarios Tests Only:
+pytest tests/integration/test_real_world_scenarios.py -v -m real_llm
+
+
+RUN BY MARKER:
+────────────────────────────────────────────────────────────────────────────
+
+Run all real_llm marked tests:
+pytest tests/integration/ -m real_llm
+
+Run all slow tests:
+pytest tests/integration/ -m slow
+
+Run all expensive tests:
+pytest tests/integration/ -m expensive
+
+Run slow AND expensive:
+pytest tests/integration/ -m "slow and expensive"
+
+
+DEBUGGING:
+────────────────────────────────────────────────────────────────────────────
+
+Show full traceback:
+pytest tests/integration/test_real_e2e_full_pipeline.py::TestRealE2EFullPipeline::test_complete_pipeline_pod_issues_real_llm -v --tb=long
+
+Stop at first failure:
+pytest tests/integration/ -x -v
+
+Show local variables on failure:
+pytest tests/integration/ -v -l
+
+Run with extra verbose output:
+pytest tests/integration/ -vv -s
+
+Generate detailed HTML report:
+pytest tests/integration/ --html=report.html --self-contained-html
+
+
+LISTING TESTS:
+────────────────────────────────────────────────────────────────────────────
+
+List all real_llm tests:
+pytest tests/integration/ --collect-only -m real_llm
+
+List all tests in a file:
+pytest tests/integration/test_real_e2e_full_pipeline.py --collect-only
+
+List tests matching pattern:
+pytest tests/integration/ --collect-only -k "pod"
+
+
+PERFORMANCE:
+────────────────────────────────────────────────────────────────────────────
+
+Show test execution time:
+pytest tests/integration/ -v
+
+Profile with durations:
+pytest tests/integration/ --durations=10  # Show slowest 10 tests
+
+Profile with profiling:
+pytest tests/integration/ --profile  # (requires pytest-profiling)
+
+
+CHECKING TEST SETUP:
+────────────────────────────────────────────────────────────────────────────
+
+Verify gcloud auth:
+gcloud auth list
+gcloud config list --property=project
+
+Verify Prashanth dump:
+ls -la /home/skini/Intelliaide/must-gather-Prashanth-Testcase-failure/
+
+Verify pytest config:
+pytest --co -q  # List all tests
+
+
+QUICK ALIASES (Add to ~/.bashrc):
+────────────────────────────────────────────────────────────────────────────
+
+alias test-all='./run_real_e2e_tests.sh all'
+alias test-pipeline='./run_real_e2e_tests.sh pipeline'
+alias test-hydra='./run_real_e2e_tests.sh hydra'
+alias test-scenarios='./run_real_e2e_tests.sh scenarios'
+alias test-coverage='./run_real_e2e_tests.sh coverage'
+
+# Then use:
+cd /home/skini/Intelliaide/v1-library-scaffold/Version_V1
+export GCP_PROJECT_ID="itpc-ca-b69e82dfde"
+test-all
+
+
+TROUBLESHOOTING COMMANDS:
+────────────────────────────────────────────────────────────────────────────
+
+Check Python version:
+python --version
+
+Check pytest version:
+pytest --version
+
+Verify imports work:
+python -c "import intelliaide; print(intelliaide.__version__)"
+
+Test gcloud connection:
+gcloud auth application-default print-access-token | head -c 50
+
+View last test run logs:
+pytest tests/integration/ --tb=short -v 2>&1 | tail -100
+
+Clear pytest cache:
+pytest --cache-clear
+
+Re-run failed tests:
+pytest tests/integration/ --lf -v  # --lf = last failed
+
+
+DOCUMENTATION:
+────────────────────────────────────────────────────────────────────────────
+
+Read comprehensive guide:
+cat REAL_E2E_TESTS_GUIDE.md
+
+Read implementation summary:
+cat DAY_5_IMPLEMENTATION_SUMMARY.md
+
+Read quick reference:
+cat RUN_REAL_TESTS.txt
+
+View this file:
+cat COMMANDS.txt
+
+================================================================================
+MOST COMMON COMMANDS
+================================================================================
+
+1. Setup (one-time):
+   export GCP_PROJECT_ID="itpc-ca-b69e82dfde"
+   cd /home/skini/Intelliaide/v1-library-scaffold/Version_V1
+
+2. Run all 8 tests:
+   ./run_real_e2e_tests.sh all
+
+3. Run with coverage:
+   ./run_real_e2e_tests.sh coverage
+
+4. Run single test:
+   pytest tests/integration/test_real_e2e_full_pipeline.py::TestRealE2EFullPipeline::test_complete_pipeline_pod_issues_real_llm -v
+
+5. Run individual group:
+   ./run_real_e2e_tests.sh pipeline
+
+================================================================================

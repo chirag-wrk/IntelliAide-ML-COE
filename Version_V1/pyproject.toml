@@ -93,3 +93,10 @@ known_third_party = [
     "PIL",
     "docx",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "real_llm: tests that call real LLM APIs (Vertex AI, Anthropic, etc.)",
+    "slow: slow tests that take > 30 seconds",
+    "expensive: tests that cost money (real API calls)",
+]

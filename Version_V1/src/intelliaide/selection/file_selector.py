@@ -38,6 +38,16 @@ CONFIG_FILE = "config-geminiflash.json"
 # *************************************************************************************
 
 
+def _is_vertex_api_url(api_url: str) -> bool:
+    """True when api_url is a full Vertex AI model endpoint (not an Anthropic base URL)."""
+    if "aiplatform.googleapis.com" in api_url:
+        return True
+    return any(
+        marker in api_url
+        for marker in (":rawPredict", ":streamRawPredict", ":streamGenerateContent")
+    )
+
+
 def load_config_by_name(config_file_name: Optional[str] = None) -> Dict:
     """
     Resolve config file by name, load it, and return the full config dict.
@@ -55,7 +65,11 @@ def load_config_by_name(config_file_name: Optional[str] = None) -> Dict:
         try:
             from intelliaide.paths import get_config_path
 
-            candidates.append(str(get_config_path(config_file_name)))
+            # get_config_path() returns default config.json path
+            # Use it as a directory and append the requested config name
+            default_config_path = get_config_path()
+            config_dir = default_config_path.parent
+            candidates.append(str(config_dir / config_file_name))
         except ImportError:
             pass
         candidates.append(os.path.join(script_dir, config_file_name))
@@ -261,9 +275,9 @@ class MustGatherFileSelector:
         api_ver = llm_config.get("api_version", "")
         is_openai_compatible = False
         if endpoint_pattern:
-            self.api_endpoint = endpoint_pattern.format(
-                api_url=self.api_url, model_id=self.model_id
-            )
+            from intelliaide.llm.rca import resolve_api_endpoint
+
+            self.api_endpoint = resolve_api_endpoint(self._llm_config)
             is_custom_gateway = True
         else:
             path_template = llm_config.get("path_template")
@@ -277,7 +291,12 @@ class MustGatherFileSelector:
                     self.api_endpoint = f"{self.api_url}/v1beta/openai/chat/completions"
                     is_custom_gateway = True
                     is_openai_compatible = True
+                # Vertex AI: api_url is already the full model endpoint
+                elif _is_vertex_api_url(self.api_url):
+                    self.api_endpoint = self.api_url
+                    is_custom_gateway = True
                 else:
+                    # Standard Anthropic API
                     self.api_endpoint = f"{self.api_url}/v1/messages"
                     is_custom_gateway = False
         if "custom_gateway" in llm_config:

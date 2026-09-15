@@ -62,21 +62,71 @@ def _get_gcloud_token() -> str:
 
 
 def resolve_api_token(claude_config: dict) -> str:
-    """Return the Bearer token from explicitly configured auth settings."""
-    auth_type = claude_config.get("auth_type")
-    if not auth_type:
-        raise RuntimeError("Missing required 'claude.auth_type' in config.json.")
+    """Return the Bearer token from config or environment variables.
+
+    Priority for api_key auth:
+      1. claude.api_key in config.json
+      2. ANTHROPIC_API_KEY environment variable
+      3. LLM_API_KEY environment variable
+      4. USER_KEY environment variable
+    """
+    import os
+
+    auth_type = claude_config.get("auth_type", "api_key")
     if auth_type == "gcloud":
         return _get_gcloud_token()
     if auth_type == "api_key":
-        api_key = claude_config.get("api_key")
+        api_key = (
+            claude_config.get("api_key")
+            or os.getenv("ANTHROPIC_API_KEY")
+            or os.getenv("LLM_API_KEY")
+            or os.getenv("USER_KEY")
+        )
         if not api_key:
             raise RuntimeError(
-                "Missing required 'claude.api_key' in config.json for auth_type='api_key'."
+                "No API key found. Set claude.api_key in config.json or "
+                "export ANTHROPIC_API_KEY in your environment."
             )
         return api_key
     raise RuntimeError(
-        f"Unsupported 'claude.auth_type': {auth_type}. Use 'gcloud' or 'api_key'."
+        f"Unsupported 'claude.auth_type': {auth_type}. Use 'api_key' or 'gcloud'."
+    )
+
+
+def get_llm_config(config: dict) -> dict:
+    """Return the active LLM config section (vertex_ai, claude, etc.)."""
+    return config.get("vertex_ai", config.get("claude", {}))
+
+
+def _is_vertex_api_url(api_url: str) -> bool:
+    """True when api_url is a full Vertex AI model endpoint (not an Anthropic base URL)."""
+    if "aiplatform.googleapis.com" in api_url:
+        return True
+    return any(
+        marker in api_url
+        for marker in (":rawPredict", ":streamRawPredict", ":streamGenerateContent")
+    )
+
+
+def resolve_project_id(claude_config: dict) -> str:
+    """Resolve GCP project ID for Vertex endpoint_pattern formatting."""
+    import os
+
+    project_id = claude_config.get("project_id")
+    if project_id:
+        return str(project_id)
+
+    sa_data = claude_config.get("service_account_key_data")
+    if isinstance(sa_data, dict) and sa_data.get("project_id"):
+        return str(sa_data["project_id"])
+
+    project_id = os.environ.get("GCP_PROJECT_ID")
+    if project_id:
+        return project_id
+
+    raise RuntimeError(
+        "Could not get project_id: set claude.project_id in config.json "
+        "or GCP_PROJECT_ID environment variable."
     )
 
 
@@ -84,16 +134,21 @@ def resolve_api_endpoint(claude_config: dict) -> str:
     """
     Build the full API endpoint URL from config.
 
-    Requires explicit endpoint_pattern and model_id in config.
+    Supports endpoint_pattern, full Vertex AI URLs, and standard Anthropic /v1/messages.
     """
     api_url = claude_config.get("api_url", "").rstrip("/")
     model_id = claude_config.get("model_id")
     if not model_id:
-        raise RuntimeError("Missing required 'claude.model_id' in config.json.")
+        raise RuntimeError("Missing required model_id in config.")
     endpoint_pattern = claude_config.get("endpoint_pattern")
-    if not endpoint_pattern:
-        raise RuntimeError("Missing required 'claude.endpoint_pattern' in config.json.")
-    return endpoint_pattern.format(api_url=api_url, model_id=model_id)
+    if endpoint_pattern:
+        fmt_kwargs = {"api_url": api_url, "model_id": model_id}
+        if "{project_id}" in endpoint_pattern:
+            fmt_kwargs["project_id"] = resolve_project_id(claude_config)
+        return endpoint_pattern.format(**fmt_kwargs)
+    if _is_vertex_api_url(api_url):
+        return api_url
+    return f"{api_url}/v1/messages"
 
 
 # ---------------------------------------------------------------------------
@@ -279,7 +334,7 @@ def call_claude_reduce_rca(
         return err_result("Error: requests package is required.")
 
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
 
     try:
         api_token = resolve_api_token(claude_config)
@@ -749,9 +804,17 @@ def build_chronology_from_payload(
     """
     events: List[Tuple[str, str, str]] = []  # (sortable_ts, source, snippet)
 
-    for file_name, objects in (payload_yaml or {}).items():
-        for obj in objects:
-            cf = obj if isinstance(obj, dict) else (obj.get("critical_fields") or obj)
+    for file_name, file_meta in (payload_yaml or {}).items():
+        # file_meta is either a per-file dict {objects: [...], ...} or a raw list
+        objs = (
+            file_meta.get("objects", [])
+            if isinstance(file_meta, dict)
+            else (file_meta if isinstance(file_meta, list) else [])
+        )
+        for obj in objs:
+            if not isinstance(obj, dict):
+                continue
+            cf = obj.get("critical_fields") or obj
             _extract_timestamps_from_value(cf, f"YAML:{file_name}", events)
 
     for entry in log_error_entries or []:
@@ -1042,7 +1105,7 @@ def call_claude_rca(
         )
 
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     max_tokens = claude_config.get("max_tokens", 16384)
     verify_ssl = claude_config.get("verify_ssl", True)
     is_custom_gateway = claude_config.get("custom_gateway", False)
@@ -1250,7 +1313,7 @@ def call_claude_rca_continued(
             "Error: requests package is required. Install with: pip install requests"
         )
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     max_tokens = claude_config.get("max_tokens", 16384)
     verify_ssl = claude_config.get("verify_ssl", True)
     is_custom_gateway = claude_config.get("custom_gateway", False)
@@ -1483,7 +1546,7 @@ def run_rca_and_summary_continued(
         }
 
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     max_chunk_tokens = claude_config.get("max_chunk_tokens", 60000)
     model_id = claude_config.get("model_id")
     if not model_id:
@@ -1645,7 +1708,7 @@ def run_rca_chunked(
 
     payload_yaml = prepare_payload_for_llm(ml_classification_result)
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     max_chunk_tokens = claude_config.get("max_chunk_tokens", 60000)
     model_id = claude_config.get("model_id")
     print("RCA Chunked using:", model_id)
@@ -1823,7 +1886,7 @@ def main():
 
     # Load configuration
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     max_chunk_tokens = claude_config.get("max_chunk_tokens", 80000)
     model_id = claude_config.get("model_id")
     if not model_id:
@@ -1881,7 +1944,7 @@ def generate_rca_pass_summary(
         return ""
 
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     verify_ssl = claude_config.get("verify_ssl", True)
     is_custom_gateway = claude_config.get("custom_gateway", False)
 
@@ -2118,7 +2181,7 @@ def generate_rca_causal_dag(
         return {}
 
     config = load_config(config_path)
-    claude_config = config.get("claude", {})
+    claude_config = get_llm_config(config)
     verify_ssl = claude_config.get("verify_ssl", True)
     is_custom_gateway = claude_config.get("custom_gateway", False)
 

@@ -49,8 +49,9 @@ class IntelliAideConfig:
 
     @property
     def llm_section(self) -> Dict[str, Any]:
-        """Return the LLM config section (claude.* in current config)."""
-        return self._data.get("claude", {})
+        """Return the LLM config section (claude.*, vertex_ai.*, etc.)."""
+        # Check for Vertex AI first, then Claude, then empty dict
+        return self._data.get("vertex_ai", self._data.get("claude", {}))
 
     @property
     def api_key(self) -> str:
@@ -109,6 +110,21 @@ class IntelliAideConfig:
     @property
     def must_gather_base_dir(self) -> str:
         return self._data.get("must_gather_base_dir", "")
+
+    # -- Hydra API settings --
+
+    @property
+    def hydra_api_key(self) -> str:
+        """Hydra API key for downloading must-gather dumps from Red Hat support cases."""
+        return self.llm_section.get("hydra_api_key", "") or self._data.get("hydra_api_key", "")
+
+    @property
+    def hydra_api_url(self) -> str:
+        """Hydra API endpoint URL."""
+        return self.llm_section.get(
+            "hydra_api_url",
+            self._data.get("hydra_api_url", "https://api.access.redhat.com/hydra")
+        )
 
     # -- Agent settings --
 

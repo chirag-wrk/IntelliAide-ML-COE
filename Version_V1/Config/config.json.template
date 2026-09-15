@@ -7,16 +7,19 @@
   "must_gather_docs_dir": "DataSource",
   "must_gather_base_dir": "",
   "claude": {
+    "auth_type": "gcloud",
     "api_key": "",
-    "api_url": "https://api.anthropic.com",
-    "model_id": "claude-sonnet-4@20250514",
-    "max_tokens": 16384,
+    "api_url": "https://aiplatform.googleapis.com",
+    "model_id": "claude-haiku-4-5",
+    "max_tokens": 4096,
     "verify_ssl": true,
-    "endpoint_pattern": "",
-    "custom_gateway": false,
-    "price_per_1m_input_tokens": 3.0,
-    "price_per_1m_output_tokens": 15.0
+    "custom_gateway": true,
+    "endpoint_pattern": "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/publishers/anthropic/models/{model_id}:rawPredict",
+    "project_id": "your-gcp-project-id",
+    "price_per_1m_input_tokens": 1.0,
+    "price_per_1m_output_tokens": 5.0
   },
+  "hydra_api_key": "",
   "agent": {
     "max_iterations": 25,
     "max_deepening_rounds": 3

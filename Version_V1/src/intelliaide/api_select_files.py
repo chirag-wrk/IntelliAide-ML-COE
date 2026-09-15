@@ -19,6 +19,7 @@ def select_files(
     config: Optional[IntelliAideConfig] = None,
     *,
     must_gather_docs_dir: Optional[str] = None,
+    case_number: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Select relevant must-gather files for a problem statement.
 
@@ -35,6 +36,8 @@ def select_files(
     must_gather_docs_dir : str, optional
         Path to MUST_GATHER_*.md documentation directory. Resolved from
         config or defaults to bundled DataSource if not provided.
+    case_number : str, optional
+        Red Hat support case number (for context, not used in file selection yet).
 
     Returns
     -------
@@ -49,11 +52,22 @@ def select_files(
 
         must_gather_docs_dir = str(get_must_gather_docs_dir())
 
-    selector = MustGatherFileSelector(
-        api_key=config.api_key,
-        api_url=config.api_url,
-        model_id=config.model_id,
-        config_path=None,
-    )
+    from intelliaide.paths import get_config_path
 
-    return selector.suggest_files(query, must_gather_docs_dir)
+    config_path = getattr(config, "_vertex_ai_config_file", None) or str(
+        get_config_path()
+    )
+    selector = MustGatherFileSelector(config_path=config_path)
+
+    result = selector.suggest_files(query, must_gather_docs_dir)
+
+    # API consumers expect `files` as a list of path strings; the selector
+    # returns rich metadata under `suggested_files`.
+    if "files" not in result and result.get("suggested_files"):
+        result["files"] = [
+            f.get("path", "")
+            for f in result["suggested_files"]
+            if isinstance(f, dict) and f.get("path")
+        ]
+
+    return result
