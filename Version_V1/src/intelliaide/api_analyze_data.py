@@ -94,19 +94,11 @@ def analyze_data(
         print(f"[analyze_data] Using local must-gather: {must_gather_path}")
 
     elif case_number:
-        # Workflow 2: Download from Hydra API
+        # Workflow 2: Download from Hydra API (OAuth2 - no API key needed)
         print(f"[analyze_data] Downloading must-gather for case {case_number}...")
 
-        if not config.hydra_api_key:
-            raise ValueError(
-                "Hydra API key is required to download must-gather dumps. "
-                "Set it in config.hydra_api_key or HYDRA_API_KEY environment variable."
-            )
-
-        client = HydraClient(
-            api_key=config.hydra_api_key,
-            api_url=config.hydra_api_url
-        )
+        # ✅ OAuth2 has built-in credentials - no API key needed!
+        client = HydraClient()
 
         base_dir = client.download_must_gather(case_number)
         print(f"[analyze_data] Must-gather downloaded to: {base_dir}")

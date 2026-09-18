@@ -1,0 +1,492 @@
+================================================================================
+IntelliAide Hydra E2E Pipeline Demo (MOCK - No API Key Needed)
+================================================================================
+Case Number     : RH-01234567
+Results Dir     : Results/20260916_193612/RH-01234567
+Mode            : MOCK (using local Prashanth dump)
+Timestamp       : 2026-09-16T19:36:12.376457
+
+[STEP 1] Mocking Hydra download (using local Prashanth dump)...
+    ⚠️  Prashanth dump not found at /home/skini/Intelliaide/v1-library-scaffold/Version_V1/must-gather-Prashanth-Testcase-failure
+       Using small test fixture instead
+
+    ✅ Mock downloaded from: /home/skini/Intelliaide/v1-library-scaffold/Version_V1/tests/fixtures/must_gather/small
+
+    ✓ Saved: Results/20260916_193612/RH-01234567/hydra_download_mock.json
+[STEP 2] Initializing session and configuration...
+    ✓ Session workspace: Results/20260916_193612/RH-01234567/workspace
+    ✓ Model: claude-sonnet-4@20250514
+
+[STEP 3] Selecting relevant files (with LLM)...
+    Query: 'Pod failures, node issues, operator degradation'
+
+[DEBUG] Problem statement being analyzed:
+Pod failures, CrashLoopBackOff, node issues, operator degradation, networking problems
+
+Calling LLM (model: claude-haiku-4-5)
+
+====================================================================================================
+LLM FILE SELECTION — USER QUERY ANALYSIS (full output)
+====================================================================================================
+
+--- Raw LLM response ---
+Problem category: Pod Failures / Container Issues / Node Issues / Operator Degradation / Networking Problems
+
+1. [high] cluster-scoped-resources/config.openshift.io/clusteroperators.yaml — operator health status matrix
+2. [high] cluster-scoped-resources/config.openshift.io/infrastructures.yaml — API hostnames and VIPs that must resolve externally
+3. [high] cluster-scoped-resources/config.openshift.io/dnses.yaml — cluster domain and upstream DNS servers
+4. [high] pod_network_connectivity_check/podnetworkconnectivitychecks.yaml — API/DNS connectivity test results
+5. [high] cluster-scoped-resources/core/nodes/*.yaml — node conditions (Ready, MemoryPressure, DiskPressure, PIDPressure)
+6. [high] namespaces/openshift-dns/pods/*/*/*/logs/current.log — CoreDNS logs for internal DNS resolution
+7. [high] namespaces/openshift-dns/pods/*/*/*/logs/previous.log — CoreDNS previous logs for crash analysis
+8. [high] namespaces/openshift-dns/core/events.yaml — DNS operator events
+9. [high] host_service_logs/masters/kubelet_service.log — master kubelet service logs for lease/API failures
+10. [high] host_service_logs/workers/kubelet_service.log — worker kubelet service logs
+11. [high] etcd_info/endpoint_health.json — etcd member health status
+12. [high] etcd_info/member_list.json — etcd cluster membership and leader
+13. [high] etcd_info/alarm_list.json — etcd alarms (NOSPACE, CORRUPT)
+14. [high] etcd_info/endpoint_status.json — etcd database size and raft index per member
+15. [high] etcd_info/object_count.json — etcd object counts by resource type
+16. [high] namespaces/openshift-etcd/core/events.yaml — etcd pod events
+17. [high] namespaces/openshift-etcd/pods/*/logs/current.log — etcd pod logs
+18. [high] namespaces/openshift-etcd/pods/*/logs/previous.log — etcd previous logs for crash analysis
+19. [high] namespaces/openshift-kube-apiserver/core/events.yaml — API server pod events
+20. [high] namespaces/openshift-kube-apiserver/pods/*/logs/current.log — kube-apiserver logs
+21. [high] namespaces/openshift-kube-apiserver/pods/*/logs/previous.log — kube-apiserver previous logs
+22. [high] static-pods/kube-apiserver/*-startup.log.gz — API server startup logs (compressed)
+23. [high] static-pods/kube-apiserver/*-termination.log.gz — API server termination logs (compressed)
+24. [high] host_service_logs/masters/NetworkManager_service.log — network manager resolver/DNS client logs
+25. [high] host_service_logs/masters/crio_service.log — container runtime logs on masters
+26. [high] host_service_logs/workers/crio_service.log — container runtime logs on workers
+27. [medium] cluster-scoped-resources/config.openshift.io/networks.yaml — network configuration (CNI type, pod/service CIDRs)
+28. [medium] cluster-scoped-resources/config.openshift.io/proxies.yaml — proxy configuration for external connectivity
+29. [medium] cluster-scoped-resources/config.openshift.io/images.yaml — image registry and mirror configuration
+30. [medium] namespaces/openshift-cluster-version/core/events.yaml — cluster version operator events
+31. [medium] namespaces/openshift-cluster-version/pods/*/logs/current.log — CVO logs
+32. [medium] namespaces/openshift-cluster-version/pods/*/logs/previous.log — CVO previous logs
+33. [medium] namespaces/openshift-etcd-operator/core/events.yaml — etcd operator events
+34. [medium] namespaces/openshift-etcd-operator/pods/*/logs/current.log — etcd operator logs
+35. [medium] namespaces/openshift-etcd-operator/pods/*/logs/previous.log — etcd operator previous logs
+36. [medium] namespaces/openshift-kube-apiserver-operator/core/events.yaml — API server operator events
+37. [medium] namespaces/openshift-kube-apiserver-operator/pods/*/logs/current.log — API server operator logs
+38. [medium] namespaces/openshift-kube-apiserver-operator/pods/*/logs/previous.log — API server operator previous logs
+39. [medium] namespaces/openshift-apiserver/core/events.yaml — OpenShift API server events
+40. [medium] namespaces/openshift-apiserver/pods/*/logs/current.log — OpenShift API server logs
+41. [medium] namespaces/openshift-apiserver/pods/*/logs/previous.log — OpenShift API server previous logs
+42. [medium] namespaces/openshift-apiserver-operator/core/events.yaml — OpenShift API server operator events
+43. [medium] namespaces/openshift-apiserver-operator/pods/*/logs/current.log — OpenShift API server operator logs
+44. [medium] namespaces/openshift-apiserver-operator/pods/*/logs/previous.log — OpenShift API server operator previous logs
+45. [medium] namespaces/openshift-machine-config-operator/core/events.yaml — MCO events
+46. [medium] namespaces/openshift-machine-config-operator/pods/*/logs/current.log — MCO logs
+47. [medium] namespaces/openshift-machine-config-operator/pods/*/logs/previous.log — MCO previous logs
+48. [medium] host_service_logs/masters/machine-config-daemon-firstboot_service.log — MCO first boot logs
+49. [medium] host_service_logs/masters/machine-config-daemon-host_service.log — MCO host service logs
+50. [medium] host_service_logs/workers/machine-config-daemon-firstboot_service.log — MCO first boot logs on workers
+51. [medium] host_service_logs/workers/machine-config-daemon-host_service.log — MCO host service logs on workers
+52. [medium] cluster-scoped-resources/machineconfiguration.openshift.io/kubeletconfigs.yaml — KubeletConfig CRs (validate autoSizingReserved placement)
+53. [medium] cluster-scoped-resources/machineconfiguration.openshift.io/machineconfigs.yaml — machine configurations
+54. [medium] cluster-scoped-resources/machineconfiguration.openshift.io/machineconfigpools.yaml — machine config pool status
+55. [medium] machine_config_ondisk/*/mcs-machine-config-content.json — on-disk rendered kubelet config (when degraded nodes exist)
+56. [medium] namespaces/openshift-network-operator/core/events.yaml — network operator events
+57. [medium] namespaces/openshift-network-operator/pods/*/logs/current.log — network operator logs
+58. [medium] namespaces/openshift-network-operator/pods/*/logs/previous.log — network operator previous logs
+59. [medium] namespaces/openshift-ovn-kubernetes/core/events.yaml — OVN-Kubernetes events
+60. [medium] namespaces/openshift-ovn-kubernetes/pods/*/logs/current.log — OVN-Kubernetes pod logs
+61. [medium] namespaces/openshift-ovn-kubernetes/pods/*/logs/previous.log — OVN-Kubernetes previous logs
+62. [medium] network_logs/leader_ovnnb_status — OVN Northbound database leader status
+63. [medium] network_logs/leader_ovnsb_status — OVN Southbound database leader status
+64. [medium] network_logs/ovn_kubernetes_top_pods — OVN-Kubernetes pod resource usage
+65. [medium] network_logs/cluster_scale — network resource counts (services, endpoints, pods)
+66. [medium] namespaces/openshift-machine-api/core/events.yaml — machine API events
+67. [medium] namespaces/openshift-machine-api/pods/*/logs/current.log — machine API operator logs
+68. [medium] namespaces/openshift-machine-api/pods/*/logs/previous.log — machine API operator previous logs
+69. [medium] cluster-scoped-resources/machine.openshift.io/machines.yaml — machine objects with providerStatus
+70. [medium] cluster-scoped-resources/machine.openshift.io/machinesets.yaml — machine set replica status
+71. [medium] nodes/*/dmesg — kernel messages (OOM kills, hardware faults)
+72. [medium] nodes/*/<node-name>_logs_kubelet.gz — kubelet journal logs (compressed)
+73. [medium] nodes/*/sysinfo.log — system info (df, ps, uptime, memory, disk usage)
+74. [low] network_logs/ovnk_database_store.tar.gz — OVN database archive (for deep OVN state analysis)
+75. [low] host_service_logs/masters/openvswitch_service.log — OVS dataplane logs
+76. [low] host_service_logs/workers/openvswitch_service.log — OVS dataplane logs on workers
+77. [low] host_service_logs/masters/ovs-configuration_service.log — OVS configuration logs
+78. [low] host_service_logs/masters/ovs-vswitchd_service.log — OVS daemon logs
+79. [low] host_service_logs/masters/ovsdb-server_service.log — OVS database server logs
+80. [low] audit_logs/kube-apiserver/*-audit.log — API server audit trail (conditional)
+81. [low] audit_logs/openshift-apiserver/*-audit.log — OpenShift API server audit trail (conditional)
+82. [low] audit_logs/etcd/*-audit.log — etcd audit logs (conditional)
+83. [low] namespaces/openshift-kube-apiserver/pods/*/kube-apiserver/kube-apiserver/api_priority_and_fairness/queues — API request queue state
+84. [low] namespaces/openshift-kube-apiserver/pods/*/kube-apiserver/kube-apiserver/api_priority_and_fairness/priority_levels — API priority configuration
+85. [low] monitoring/alertmanager/status.json — alertmanager status and configuration
+86. [low] monitoring/prometheus/rules.json — Prometheus alerting and recording rules
+--- End raw response ---
+
+Problem category: Pod Failures / Container Issues / Node Issues / Operator Degradation / Networking Problems
+  1. [high] cluster-scoped-resources/config.openshift.io/clusteroperators.yaml
+      Reason: operator health status matrix
+  2. [high] cluster-scoped-resources/config.openshift.io/infrastructures.yaml
+      Reason: API hostnames and VIPs that must resolve externally
+  3. [high] cluster-scoped-resources/config.openshift.io/dnses.yaml
+      Reason: cluster domain and upstream DNS servers
+  4. [high] pod_network_connectivity_check/podnetworkconnectivitychecks.yaml
+      Reason: API/DNS connectivity test results
+  5. [high] cluster-scoped-resources/core/nodes/*.yaml
+      Reason: node conditions (Ready, MemoryPressure, DiskPressure, PIDPressure)
+  6. [high] namespaces/openshift-dns/pods/*/*/*/logs/current.log
+      Reason: CoreDNS logs for internal DNS resolution
+  7. [high] namespaces/openshift-dns/pods/*/*/*/logs/previous.log
+      Reason: CoreDNS previous logs for crash analysis
+  8. [high] namespaces/openshift-dns/core/events.yaml
+      Reason: DNS operator events
+  9. [high] host_service_logs/masters/kubelet_service.log
+      Reason: master kubelet service logs for lease/API failures
+  10. [high] host_service_logs/workers/kubelet_service.log
+      Reason: worker kubelet service logs
+  11. [high] etcd_info/endpoint_health.json
+      Reason: etcd member health status
+  12. [high] etcd_info/member_list.json
+      Reason: etcd cluster membership and leader
+  13. [high] etcd_info/alarm_list.json
+      Reason: etcd alarms (NOSPACE, CORRUPT)
+  14. [high] etcd_info/endpoint_status.json
+      Reason: etcd database size and raft index per member
+  15. [high] etcd_info/object_count.json
+      Reason: etcd object counts by resource type
+  16. [high] namespaces/openshift-etcd/core/events.yaml
+      Reason: etcd pod events
+  17. [high] namespaces/openshift-etcd/pods/*/logs/current.log
+      Reason: etcd pod logs
+  18. [high] namespaces/openshift-etcd/pods/*/logs/previous.log
+      Reason: etcd previous logs for crash analysis
+  19. [high] namespaces/openshift-kube-apiserver/core/events.yaml
+      Reason: API server pod events
+  20. [high] namespaces/openshift-kube-apiserver/pods/*/logs/current.log
+      Reason: kube-apiserver logs
+  21. [high] namespaces/openshift-kube-apiserver/pods/*/logs/previous.log
+      Reason: kube-apiserver previous logs
+  22. [high] static-pods/kube-apiserver/*-startup.log.gz
+      Reason: API server startup logs (compressed)
+  23. [high] static-pods/kube-apiserver/*-termination.log.gz
+      Reason: API server termination logs (compressed)
+  24. [high] host_service_logs/masters/NetworkManager_service.log
+      Reason: network manager resolver/DNS client logs
+  25. [high] host_service_logs/masters/crio_service.log
+      Reason: container runtime logs on masters
+  26. [high] host_service_logs/workers/crio_service.log
+      Reason: container runtime logs on workers
+  27. [medium] cluster-scoped-resources/config.openshift.io/networks.yaml
+      Reason: network configuration (CNI type, pod/service CIDRs)
+  28. [medium] cluster-scoped-resources/config.openshift.io/proxies.yaml
+      Reason: proxy configuration for external connectivity
+  29. [medium] cluster-scoped-resources/config.openshift.io/images.yaml
+      Reason: image registry and mirror configuration
+  30. [medium] namespaces/openshift-cluster-version/core/events.yaml
+      Reason: cluster version operator events
+  31. [medium] namespaces/openshift-cluster-version/pods/*/logs/current.log
+      Reason: CVO logs
+  32. [medium] namespaces/openshift-cluster-version/pods/*/logs/previous.log
+      Reason: CVO previous logs
+  33. [medium] namespaces/openshift-etcd-operator/core/events.yaml
+      Reason: etcd operator events
+  34. [medium] namespaces/openshift-etcd-operator/pods/*/logs/current.log
+      Reason: etcd operator logs
+  35. [medium] namespaces/openshift-etcd-operator/pods/*/logs/previous.log
+      Reason: etcd operator previous logs
+  36. [medium] namespaces/openshift-kube-apiserver-operator/core/events.yaml
+      Reason: API server operator events
+  37. [medium] namespaces/openshift-kube-apiserver-operator/pods/*/logs/current.log
+      Reason: API server operator logs
+  38. [medium] namespaces/openshift-kube-apiserver-operator/pods/*/logs/previous.log
+      Reason: API server operator previous logs
+  39. [medium] namespaces/openshift-apiserver/core/events.yaml
+      Reason: OpenShift API server events
+  40. [medium] namespaces/openshift-apiserver/pods/*/logs/current.log
+      Reason: OpenShift API server logs
+  41. [medium] namespaces/openshift-apiserver/pods/*/logs/previous.log
+      Reason: OpenShift API server previous logs
+  42. [medium] namespaces/openshift-apiserver-operator/core/events.yaml
+      Reason: OpenShift API server operator events
+  43. [medium] namespaces/openshift-apiserver-operator/pods/*/logs/current.log
+      Reason: OpenShift API server operator logs
+  44. [medium] namespaces/openshift-apiserver-operator/pods/*/logs/previous.log
+      Reason: OpenShift API server operator previous logs
+  45. [medium] namespaces/openshift-machine-config-operator/core/events.yaml
+      Reason: MCO events
+  46. [medium] namespaces/openshift-machine-config-operator/pods/*/logs/current.log
+      Reason: MCO logs
+  47. [medium] namespaces/openshift-machine-config-operator/pods/*/logs/previous.log
+      Reason: MCO previous logs
+  48. [medium] host_service_logs/masters/machine-config-daemon-firstboot_service.log
+      Reason: MCO first boot logs
+  49. [medium] host_service_logs/masters/machine-config-daemon-host_service.log
+      Reason: MCO host service logs
+  50. [medium] host_service_logs/workers/machine-config-daemon-firstboot_service.log
+      Reason: MCO first boot logs on workers
+  51. [medium] host_service_logs/workers/machine-config-daemon-host_service.log
+      Reason: MCO host service logs on workers
+  52. [medium] cluster-scoped-resources/machineconfiguration.openshift.io/kubeletconfigs.yaml
+      Reason: KubeletConfig CRs (validate autoSizingReserved placement)
+  53. [medium] cluster-scoped-resources/machineconfiguration.openshift.io/machineconfigs.yaml
+      Reason: machine configurations
+  54. [medium] cluster-scoped-resources/machineconfiguration.openshift.io/machineconfigpools.yaml
+      Reason: machine config pool status
+  55. [medium] machine_config_ondisk/*/mcs-machine-config-content.json
+      Reason: on-disk rendered kubelet config (when degraded nodes exist)
+  56. [medium] namespaces/openshift-network-operator/core/events.yaml
+      Reason: network operator events
+  57. [medium] namespaces/openshift-network-operator/pods/*/logs/current.log
+      Reason: network operator logs
+  58. [medium] namespaces/openshift-network-operator/pods/*/logs/previous.log
+      Reason: network operator previous logs
+  59. [medium] namespaces/openshift-ovn-kubernetes/core/events.yaml
+      Reason: OVN-Kubernetes events
+  60. [medium] namespaces/openshift-ovn-kubernetes/pods/*/logs/current.log
+      Reason: OVN-Kubernetes pod logs
+  61. [medium] namespaces/openshift-ovn-kubernetes/pods/*/logs/previous.log
+      Reason: OVN-Kubernetes previous logs
+  62. [medium] network_logs/leader_ovnnb_status
+      Reason: OVN Northbound database leader status
+  63. [medium] network_logs/leader_ovnsb_status
+      Reason: OVN Southbound database leader status
+  64. [medium] network_logs/ovn_kubernetes_top_pods
+      Reason: OVN-Kubernetes pod resource usage
+  65. [medium] network_logs/cluster_scale
+      Reason: network resource counts (services, endpoints, pods)
+  66. [medium] namespaces/openshift-machine-api/core/events.yaml
+      Reason: machine API events
+  67. [medium] namespaces/openshift-machine-api/pods/*/logs/current.log
+      Reason: machine API operator logs
+  68. [medium] namespaces/openshift-machine-api/pods/*/logs/previous.log
+      Reason: machine API operator previous logs
+  69. [medium] cluster-scoped-resources/machine.openshift.io/machines.yaml
+      Reason: machine objects with providerStatus
+  70. [medium] cluster-scoped-resources/machine.openshift.io/machinesets.yaml
+      Reason: machine set replica status
+  71. [medium] nodes/*/dmesg
+      Reason: kernel messages (OOM kills, hardware faults)
+  72. [medium] nodes/*/<node-name>_logs_kubelet.gz
+      Reason: kubelet journal logs (compressed)
+  73. [medium] nodes/*/sysinfo.log
+      Reason: system info (df, ps, uptime, memory, disk usage)
+  74. [low] network_logs/ovnk_database_store.tar.gz
+      Reason: OVN database archive (for deep OVN state analysis)
+  75. [low] host_service_logs/masters/openvswitch_service.log
+      Reason: OVS dataplane logs
+  76. [low] host_service_logs/workers/openvswitch_service.log
+      Reason: OVS dataplane logs on workers
+  77. [low] host_service_logs/masters/ovs-configuration_service.log
+      Reason: OVS configuration logs
+  78. [low] host_service_logs/masters/ovs-vswitchd_service.log
+      Reason: OVS daemon logs
+  79. [low] host_service_logs/masters/ovsdb-server_service.log
+      Reason: OVS database server logs
+  80. [low] audit_logs/kube-apiserver/*-audit.log
+      Reason: API server audit trail (conditional)
+  81. [low] audit_logs/openshift-apiserver/*-audit.log
+      Reason: OpenShift API server audit trail (conditional)
+  82. [low] audit_logs/etcd/*-audit.log
+      Reason: etcd audit logs (conditional)
+  83. [low] namespaces/openshift-kube-apiserver/pods/*/kube-apiserver/kube-apiserver/api_priority_and_fairness/queues
+      Reason: API request queue state
+  84. [low] namespaces/openshift-kube-apiserver/pods/*/kube-apiserver/kube-apiserver/api_priority_and_fairness/priority_levels
+      Reason: API priority configuration
+  85. [low] monitoring/alertmanager/status.json
+      Reason: alertmanager status and configuration
+  86. [low] monitoring/prometheus/rules.json
+      Reason: Prometheus alerting and recording rules
+
+Token usage: input=61784, output=2678
+====================================================================================================
+
+    ✅ Selected 86 files
+    LLM tokens: 61784 in, 2678 out
+
+    ✓ Saved: Results/20260916_193612/RH-01234567/01_file_selection.json
+[STEP 4] Analyzing data (ML classification)...
+[analyze_data] Using local must-gather: /home/skini/Intelliaide/v1-library-scaffold/Version_V1/tests/fixtures/must_gather/small
+  [Glob] cluster-scoped-resources/core/nodes/*.yaml -> 2 file(s) found
+  [Glob] nodes/*/dmesg -> 2 file(s) found
+  [Glob] nodes/*/**_logs_kubelet.gz -> 2 file(s) found
+  [Glob] nodes/*/sysinfo.log -> 2 file(s) found
+
+====================================================================================================
+Resolved files to analyze (2 total)
+====================================================================================================
+  [YAML]  /home/skini/Intelliaide/v1-library-scaffold/Version_V1/tests/fixtures/must_gather/small/cluster-scoped-resources/core/nodes/node-1.yaml
+  [YAML]  /home/skini/Intelliaide/v1-library-scaffold/Version_V1/tests/fixtures/must_gather/small/cluster-scoped-resources/core/nodes/node-2.yaml
+====================================================================================================
+
+
+[Data Analyzer] Processing: node-1.yaml
+[DataAnalyzer] Keyfields document not found at /home/skini/Intelliaide/v1-library-scaffold/Version_V1/src/intelliaide/resources/keyfields_yaml_ml_input.docx
+[DataAnalyzer] Using default critical fields for *.yaml: ['metadata.name', 'metadata.namespace', 'status.conditions', 'status.phase']
+Starting ML classification of critical fields...
+Processing 1 objects
+
+Processing with Drain3...
+Found 1 unique clusters
+
+Classifying objects...
+
+Verbose Error Pattern Analysis:
+  Total objects analyzed: 1
+  Common pattern threshold: 3 objects
+  Common negative patterns (-> Majority Error): 0
+  Rare patterns (-> Error): 1
+    Examples: not ready
+
+--- node-1.yaml ---
+
+Chunk    Lines           Classification       Reason                                                      
+----------------------------------------------------------------------------------------------------
+1        1-15            Error                Rare patterns (anomaly): not ready                          
+
+
+[Data Analyzer] Processing: node-2.yaml
+[DataAnalyzer] Keyfields document not found at /home/skini/Intelliaide/v1-library-scaffold/Version_V1/src/intelliaide/resources/keyfields_yaml_ml_input.docx
+[DataAnalyzer] Using default critical fields for *.yaml: ['metadata.name', 'metadata.namespace', 'status.conditions', 'status.phase']
+Starting ML classification of critical fields...
+Processing 1 objects
+
+Processing with Drain3...
+Found 1 unique clusters
+
+Classifying objects...
+
+Verbose Error Pattern Analysis:
+  Total objects analyzed: 1
+  Common pattern threshold: 3 objects
+  Common negative patterns (-> Majority Error): 0
+  Rare patterns (-> Error): 0
+
+--- node-2.yaml ---
+
+Chunk    Lines           Classification       Reason                                                      
+----------------------------------------------------------------------------------------------------
+1        1-11            Majority             Normal/healthy status indicators                            
+
+
+================================================================================
+YAML Classifications (filtered by output flags)
+================================================================================
+Included categories: Error, Majority Error, CONFIG
+================================================================================
+{
+  "output_flags": {
+    "include_errors": true,
+    "include_majority_errors": true,
+    "include_config_changes": true,
+    "include_normal_reports": false,
+    "include_summary": true,
+    "max_instances_per_pattern": 0
+  },
+  "files": {
+    "node-1.yaml": {
+      "objects": [
+        {
+          "object_index": 0,
+          "start_line": 1,
+          "end_line": 15,
+          "classification": "Error",
+          "reason": "Rare patterns (anomaly): not ready",
+          "patterns": [
+            "not ready"
+          ],
+          "has_config_change": false,
+          "critical_fields": {
+            "metadata": {
+              "name": "worker-1",
+              "creationTimestamp": "2026-09-01T00:00:00Z"
+            },
+            "status": {
+              "conditions": [
+                {
+                  "type": "Ready",
+                  "status": "False",
+                  "reason": "KubeletNotReady",
+                  "message": "Container runtime not ready"
+                },
+                {
+                  "type": "DiskPressure",
+                  "status": "True",
+                  "reason": "KubeletHasDiskPressure"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "summary": {
+        "total_objects": 1,
+        "error_count": 1,
+        "majority_error_count": 0,
+        "config_change_count": 0,
+        "normal_count": 0,
+        "included_in_output": 1
+      }
+    }
+  }
+}
+================================================================================
+Written to: /home/skini/Intelliaide/v1-library-scaffold/Version_V1/errors_aggregate.json
+    ✅ Analysis complete
+    Files analyzed: 2
+    YAML errors detected: 1
+    Log files processed: 0
+
+    ✓ Saved: Results/20260916_193612/RH-01234567/02_analysis_summary.json
+    ✓ Saved: Results/20260916_193612/RH-01234567/02_analysis_full.json
+[STEP 5] Building chronology (timeline/DAG)...
+    ✅ Chronology built
+    Events in timeline: 1
+
+    ✓ Saved: Results/20260916_193612/RH-01234567/03_chronology.json
+    --- Timeline Sample (first 5 events) ---
+      2026-09-01T00::0:0: [YAML:node-1.yaml.metadata.creationTimestamp] 
+
+[STEP 6] Performing RCA (root cause analysis with LLM)...
+    Query: 'Identify root causes of pod failures and issues'
+
+RCA Chunked using: claude-haiku-4-5
+[RCA Chunked] Produced 1 contextual chunk(s) (Limit: 60,000 tokens)
+[RCA Chunked] Payload split into 1 chunk(s). Starting Map-Reduce.
+[RCA] Payload saved to: /home/skini/Intelliaide/v1-library-scaffold/Version_V1/Results/payload.txt
+[RCA Chunked] Chunk 1/1 complete. Saved to map_chunk_1_rca.txt
+[RCA Chunked] Only 1 chunk processed. Skipping reduce step.
+    ✅ RCA complete
+    LLM tokens: 1613 in, 2821 out
+    Cost: $0.0157
+
+    ✓ Saved: Results/20260916_193612/RH-01234567/04_rca_analysis.json
+    --- RCA Summary ---
+# Root Cause Analysis Report
+
+## User Reported Issue
+Worker node `worker-1` is in a NotReady state with two critical conditions: the container runtime is not ready, and the node is experiencing disk pressure. This is preventing pod scheduling and workload execution on the affected node.
+
+## Executive Summary
+**The key cause for the user's problem is: The kubelet on worker-1 cannot start the container runtime due to insufficient disk space (DiskPressure condition = True), which cascades to the "C...
+
+================================================================================
+PIPELINE COMPLETE
+================================================================================
+
+Results Location: Results/20260916_193612/RH-01234567
+
+Generated Files:
+  ✓ 01_file_selection.json
+  ✓ 02_analysis_full.json                    (0.03 MB)
+  ✓ 02_analysis_summary.json
+  ✓ 03_chronology.json
+  ✓ 04_rca_analysis.json                     (0.01 MB)
+  ✓ hydra_download_mock.json
+
+Session workspace: Results/20260916_193612/RH-01234567/workspace
+Session results  : Results/20260916_193612/RH-01234567/workspace/results
+
+Next Steps:
+  1. Review results in: Results/20260916_193612/RH-01234567
+  2. Check 02_analysis_full.json for detailed ML classifications
+  3. Check 03_chronology.json for timeline of events
+  4. Check 04_rca_analysis.json for root cause findings
+
+Done.

@@ -1,0 +1,17 @@
+================================================================================
+IntelliAide Hydra E2E Pipeline — OAuth2 Edition
+(Exactly like the web app: no API key needed!)
+================================================================================
+Case Number     : 04509288
+Results Dir     : Results/20260917_102849/04509288
+
+[STEP 1] Downloading from Hydra API (OAuth2 authentication)...
+         No API key needed - library has built-in credentials
+
+[Hydra API] Downloading must-gather for case 04509288...
+[Hydra OAuth] Fetching access token from Red Hat SSO...
+[Hydra OAuth] ✓ Token acquired (expires in 900s)
+    ❌ Download failed: Failed to get attachments for case 04509288: 404 Client Error: Not Found for url: https://api.access.redhat.com/hydra/cases/04509288/attachments
+    Note: Real Hydra API may be unavailable in test environment
+    Use demo_hydra_e2e_mock.py for testing without network calls
+

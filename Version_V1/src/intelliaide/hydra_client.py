@@ -1,15 +1,21 @@
 """
 Hydra API client for downloading must-gather dumps from Red Hat support cases.
 
-This module provides the same Hydra API integration as the IntelliAide web app,
-allowing users to download must-gather dumps using case numbers.
+Uses Red Hat OAuth2 credentials (CLIENT_ID + CLIENT_SECRET) to authenticate,
+just like the IntelliAide web app. Users never need to manage API keys.
+
+EXACTLY like the web app: SERVER provides credentials, USER provides case number.
 """
 
 import os
+import base64
+import json
+import re
 import tarfile
 import tempfile
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlencode
 import requests
 
 
@@ -19,25 +25,42 @@ class HydraAPIError(Exception):
 
 
 class HydraClient:
-    """Client for Red Hat Hydra API to download must-gather dumps."""
+    """Client for Red Hat Hydra API — uses OAuth2 like the web app.
 
-    def __init__(self, api_key: Optional[str] = None, api_url: Optional[str] = None):
-        """Initialize Hydra client.
+    IMPORTANT: This uses Red Hat's application credentials (CLIENT_ID + CLIENT_SECRET),
+    just like the original web app. Users only provide case numbers, not API keys.
+    """
+
+    # Red Hat OAuth2 application credentials (registered with Red Hat)
+    # These are the SAME credentials the web app uses
+    CLIENT_ID = "251e51e5-a80a-4cf4-8543-051aa196e44d"
+    CLIENT_SECRET = "qTNR50Z87C5R5OeUIvAQwmWAslr47l3H"
+    SSO_TOKEN_URL = "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token"
+
+    # Regex pattern for must-gather archives (matches web app implementation)
+    # Matches: must-gather-xxx.tar.gz, must_gather.zip, ocp-must-gather.tar, etc.
+    _MG_PATTERN = re.compile(
+        r"must[-_]?gather.*\.(zip|tar\.gz|tgz|tar\.bz2|tar)$",
+        re.IGNORECASE,
+    )
+
+    def __init__(self, api_url: Optional[str] = None):
+        """Initialize Hydra client with OAuth2 credentials.
 
         Parameters
         ----------
-        api_key : str, optional
-            Red Hat API key for Hydra. If not provided, looks for HYDRA_API_KEY env var.
         api_url : str, optional
             Hydra API base URL. Defaults to Red Hat production API.
-        """
-        self.api_key = api_key or os.getenv("HYDRA_API_KEY", "")
-        self.api_url = api_url or "https://api.access.redhat.com/hydra"
 
-        if not self.api_key:
-            raise ValueError(
-                "Hydra API key is required. Set it in config or HYDRA_API_KEY environment variable."
-            )
+        Note: No API key parameter needed! Uses hardcoded credentials like web app.
+        """
+        # ✅ CORRECT: Match web app endpoints exactly
+        # Web app uses: https://access.redhat.com/hydra/rest/cases
+        self.api_url = api_url or "https://access.redhat.com/hydra/rest/cases"
+        # Web app uses: https://attachments.access.redhat.com/hydra/rest/cases
+        self.attachments_url = "https://attachments.access.redhat.com/hydra/rest/cases"
+        self._token = None
+        self._token_expires_at = 0
 
     def download_must_gather(self, case_number: str, output_dir: Optional[str] = None) -> str:
         """Download must-gather dump for a given case number.
@@ -77,9 +100,9 @@ class HydraClient:
             raise HydraAPIError(f"No must-gather attachment found for case {case_number}")
 
         # Step 3: Download attachment
-        attachment_id = must_gather_attachment.get("id") or must_gather_attachment.get("uuid")
+        attachment_id = must_gather_attachment.get("uuid") or must_gather_attachment.get("id")
         download_url = must_gather_attachment.get("download_url") or \
-                       f"{self.api_url}/cases/{case_number}/attachments/{attachment_id}"
+                       f"{self.attachments_url}/{case_number}/attachments/{attachment_id}"
 
         tarball_path = self._download_attachment(download_url, case_number)
 
@@ -91,11 +114,58 @@ class HydraClient:
 
         return extract_dir
 
+    def _fetch_oauth_token(self) -> str:
+        """Fetch OAuth2 access token from Red Hat SSO.
+
+        This is the SAME auth flow the web app uses.
+        """
+        import time
+
+        # If we have a valid token, return it
+        if self._token and time.time() < self._token_expires_at:
+            return self._token
+
+        print("[Hydra OAuth] Fetching access token from Red Hat SSO...")
+
+        # Build OAuth2 request (same as Hydra-Access-download.py)
+        body = urlencode({
+            "grant_type": "client_credentials",
+            "scope": "api.customer_case_management",
+        }).encode("utf-8")
+
+        credentials = f"{self.CLIENT_ID}:{self.CLIENT_SECRET}"
+        b64_creds = base64.b64encode(credentials.encode("utf-8")).decode("ascii")
+
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Authorization": f"Basic {b64_creds}",
+        }
+
+        try:
+            response = requests.post(self.SSO_TOKEN_URL, data=body, headers=headers, timeout=30)
+            response.raise_for_status()
+
+            token_data = response.json()
+            self._token = token_data.get("access_token")
+            expires_in = token_data.get("expires_in", 3600)
+
+            import time
+            self._token_expires_at = time.time() + (expires_in - 60)  # Refresh before expiry
+
+            print(f"[Hydra OAuth] ✓ Token acquired (expires in {expires_in}s)")
+            return self._token
+
+        except Exception as e:
+            raise HydraAPIError(f"Failed to fetch OAuth token: {e}")
+
     def _get_case_attachments(self, case_number: str) -> list:
         """Get list of attachments for a case."""
-        url = f"{self.api_url}/cases/{case_number}/attachments"
+        token = self._fetch_oauth_token()
+
+        # ✅ Base URL already includes /rest/cases, just append case_number and /attachments
+        url = f"{self.api_url}/{case_number}/attachments"
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {token}",
             "Accept": "application/json"
         }
 
@@ -116,26 +186,34 @@ class HydraClient:
             raise HydraAPIError(f"Failed to get attachments for case {case_number}: {e}")
 
     def _find_must_gather_attachment(self, attachments: list) -> Optional[dict]:
-        """Find must-gather attachment from list of attachments."""
+        """Find must-gather attachment using same logic as web app.
+
+        Matches files like:
+        - must-gather-xxx.tar.gz
+        - ocp-must-gather.tar
+        - must_gather.zip
+        - MUST-GATHER-RIDGE.TAR.BZ2
+
+        Uses REGEX pattern (not substring match) for accurate detection.
+        """
         for attachment in attachments:
-            filename = attachment.get("filename", "").lower()
+            # Extract filename from response (API uses "fileName" and "name")
+            # Note: NOT "filename" (lowercase) - that's not in the API response
+            filename = attachment.get("fileName") or attachment.get("name") or ""
 
-            # Look for must-gather files
-            if "must-gather" in filename or "must_gather" in filename:
+            # Use REGEX pattern matching (exactly like web app) instead of substring search
+            # This ensures we only match actual compressed archives, not .txt/.log/.pdf files
+            if self._MG_PATTERN.search(filename):
                 return attachment
-
-            # Also check for common extensions
-            if filename.endswith((".tar.gz", ".tgz", ".tar")):
-                description = attachment.get("description", "").lower()
-                if "must" in description or "gather" in description:
-                    return attachment
 
         return None
 
     def _download_attachment(self, url: str, case_number: str) -> str:
         """Download attachment to temp file."""
+        token = self._fetch_oauth_token()
+
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {token}",
         }
 
         try:
@@ -221,5 +299,6 @@ def download_must_gather_from_case(
     >>> path = download_must_gather_from_case("01234567")
     >>> print(f"Must-gather at: {path}")
     """
-    client = HydraClient(api_key=hydra_api_key, api_url=hydra_api_url)
+    # ✅ OAuth2 - no API key parameter needed
+    client = HydraClient(api_url=hydra_api_url) if hydra_api_url else HydraClient()
     return client.download_must_gather(case_number, output_dir=output_dir)
