@@ -1,14 +1,14 @@
 """
 Application paths for normal run vs PyInstaller frozen exe.
 
-Layout: DataSource/, Config/, resources/, Results/
+Layout: datasource/, Config/, resources/, Results/
 
 - When frozen: APPLICATION_DIR = folder containing the .exe.
 - When running as a package: APPLICATION_DIR = project root
   (three levels up from src/intelliaide/paths.py), unless
   IntelliAideConfig has set a workspace directory.
 - Config: config.json, json_config.json, agent_memory.json
-- DataSource: keyfields_yaml_ml_input.docx, keyfields_json_ml_input.odt,
+- datasource: keyfields_yaml_ml_input.odt, keyfields_json_ml_input.odt,
               MUST_GATHER_*.md
 - Results: errors_aggregate.json, rca_summary.txt, ML output files
 
@@ -92,27 +92,34 @@ def get_config_path() -> Path:
 # ---------------------------------------------------------------------------
 
 def get_data_source_dir() -> Path:
-    """DataSource directory (keyfields, MUST_GATHER docs)."""
-    return get_application_dir() / "DataSource"
+    """datasource directory (keyfields, MUST_GATHER docs)."""
+    # Check lowercase first (new convention), then legacy capitalized
+    ds = get_application_dir() / "datasource"
+    if ds.exists():
+        return ds
+    legacy = get_application_dir() / "DataSource"
+    if legacy.exists():
+        return legacy
+    return ds  # default to lowercase
 
 
 def get_keyfields_path() -> Path:
-    """Path to keyfields_yaml_ml_input.docx (DataSource or bundled)."""
-    app_ds = get_data_source_dir() / "keyfields_yaml_ml_input.docx"
+    """Path to keyfields_yaml_ml_input.odt (datasource or bundled)."""
+    app_ds = get_data_source_dir() / "keyfields_yaml_ml_input.odt"
     if app_ds.exists():
         return app_ds
-    res_ds = get_resource_dir() / "DataSource" / "keyfields_yaml_ml_input.docx"
+    res_ds = get_resource_dir() / "datasource" / "keyfields_yaml_ml_input.odt"
     if res_ds.exists():
         return res_ds
-    return get_resource_dir() / "keyfields_yaml_ml_input.docx"
+    return get_resource_dir() / "keyfields_yaml_ml_input.odt"
 
 
 def get_json_keyfields_path() -> Path:
-    """Path to keyfields_json_ml_input.odt (DataSource or bundled)."""
+    """Path to keyfields_json_ml_input.odt (datasource or bundled)."""
     app_ds = get_data_source_dir() / "keyfields_json_ml_input.odt"
     if app_ds.exists():
         return app_ds
-    res_ds = get_resource_dir() / "DataSource" / "keyfields_json_ml_input.odt"
+    res_ds = get_resource_dir() / "datasource" / "keyfields_json_ml_input.odt"
     if res_ds.exists():
         return res_ds
     return get_resource_dir() / "keyfields_json_ml_input.odt"
@@ -139,7 +146,7 @@ def get_memory_file_path() -> Path:
 # ---------------------------------------------------------------------------
 
 def get_must_gather_docs_dir() -> Path:
-    """MUST_GATHER topology docs: DataSource (MUST_GATHER_*.md)."""
+    """MUST_GATHER topology docs: datasource (MUST_GATHER_*.md)."""
     return get_data_source_dir()
 
 

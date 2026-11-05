@@ -62,7 +62,7 @@ class TestDefaultValues:
         assert cfg.exit_after_analysis is False
         assert cfg.quiet is False
         assert cfg.always_include_kubelet_files is False
-        assert cfg.must_gather_docs_dir == "DataSource"
+        assert cfg.must_gather_docs_dir == "datasource"
         assert cfg.must_gather_base_dir == ""
         assert cfg.max_iterations == 25
         assert cfg.max_deepening_rounds == 3
@@ -103,7 +103,7 @@ class TestBehaviorFlags:
         assert cfg.exit_after_analysis is False
         assert cfg.quiet is True
         assert cfg.always_include_kubelet_files is False
-        assert cfg.must_gather_docs_dir == "DataSource"
+        assert cfg.must_gather_docs_dir == "datasource"
         assert cfg.must_gather_base_dir == ""
 
     def test_agent_settings(self, sample_config):

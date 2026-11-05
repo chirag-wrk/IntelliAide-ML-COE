@@ -4,7 +4,7 @@
   "exit_after_analysis": false,
   "quiet": false,
   "always_include_kubelet_files": false,
-  "must_gather_docs_dir": "DataSource",
+  "must_gather_docs_dir": "datasource",
   "must_gather_base_dir": "",
   "claude": {
     "auth_type": "gcloud",
@@ -30,7 +30,7 @@
     "exit_after_analysis": "Set to true to exit after YAML and LOG file analysis (no LLM RCA); false to run full workflow including RCA",
     "always_include_kubelet_files": "Set to true to always add kubelet_service.* and kubelet_journal.* to analysis/RCA; false to use only LLM-suggested files",
     "quiet": "Set to true to suppress all prints except one: payload sent to LLM and token/cost summary",
-    "must_gather_docs_dir": "Path to must-gather documentation directory (MUST_GATHER_*.md files). Relative paths are resolved from the project root. Default: DataSource",
+    "must_gather_docs_dir": "Path to must-gather documentation directory (MUST_GATHER_*.md files). Relative paths are resolved from the project root. Default: datasource",
     "must_gather_base_dir": "Path to the must-gather root folder containing the actual data (namespaces/, cluster-scoped-resources/, host_service_logs/, etc.). Can be absolute or relative to project root. When provided via API request, it overrides this config value.",
     "api_key": "Set your API key here, or leave empty to use ANTHROPIC_API_KEY environment variable. For custom gateways (Red Hat, Vertex), use the gateway-issued key.",
     "api_url": "LLM API endpoint base URL. Default: https://api.anthropic.com. For custom gateways, use the gateway base URL without /v1 path (e.g. https://your-gateway.example.com:443).",

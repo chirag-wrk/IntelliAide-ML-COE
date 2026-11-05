@@ -1,0 +1,153 @@
+pipeline:
+  # Default sample so `python main.py` works without extra flags (onboarding / demos).
+  input_file: "sample_events.yaml"         # single file or glob pattern
+  # input_files:                           # list of files / glob patterns
+  #   - "must-gather/*/namespaces/*/core/events.yaml"
+  #   - "extra-events.yaml"
+  output_dir: "output/"
+  # collection_id: "must-gather-20250101"   # optional; else derived from path
+  # cluster_id: "prod-cluster-1"            # optional prefix on entity_key
+
+step1_parse:
+  dedup_mode: none                        # none | per_collection_event_uid
+  extract_fields:
+    - namespace
+    - type
+    - reason
+    - message
+    - count
+    - involvedObject
+    - source               # component + host that generated the event
+    - firstTimestamp
+    - lastTimestamp
+    - eventTime            # events.k8s.io/v1 primary timestamp
+    - action               # what action was taken
+    - series               # recurring event count + lastObservedTime
+    - related              # secondary object reference
+
+step2_features:
+  mask_uuids: true
+  mask_ips: true
+  mask_numeric_ids: true
+
+step3_entity:
+  group_by_kinds:
+    - Pod
+    - Node
+    - PersistentVolumeClaim
+  # workload_name_patterns:                 # regex; default strips -kf-N / -N suffix
+  #   - "-kf-\\d+$"
+    # OpenShift kinds -- uncomment as needed:
+    # - ClusterOperator
+    # - MachineSet
+    # - MachineConfig
+    # - Route
+    # - Build
+    # - DeploymentConfig
+
+step4_cluster:
+  method: "hybrid"          # library API runs hybrid only (drain3 config used internally)
+  drain3:
+    sim_th: 0.3
+    depth: 4
+    max_children: 100
+  hdbscan:
+    min_cluster_size: 5
+    tfidf_max_features: 500
+    # unused by library pipeline (hybrid uses drain3 path only)
+
+step5_merge:
+  # no user-facing options needed for POC
+
+step6_chains:
+  method: "markov"          # library API runs markov only
+  markov:
+    smoothing: 0.01
+  # sequence_mining block retained for upstream coe-ml parity; not used by library API
+
+step7_combine:
+  format: "json"            # json | csv
+  wrap_metadata: true       # legacy flag; severity output always includes metadata block
+  include_investigate: true  # include 'investigate' tier in final output
+  include_normal: true       # include 'normal' tier in final output
+
+  # If true, hard-failure entities that end with a positive Normal step
+  # (happy ending) are downgraded from requires_attention → normal.
+  suppress_recovered_hard_failures: true
+
+  # If true, requires_attention pods superseded by a healthy sibling
+  # (same workload revision or later installer revision) move to normal.
+  suppress_superseded_siblings: true
+
+  # Terminal warnings eligible for sibling supersession (never Started).
+  supersede_terminal_reasons:
+    - FailedScheduling
+    - FailedMount
+    - BackOff
+    - StaticPodInstallerFailed
+
+  # Hard failure reasons → requires_attention tier
+  hard_failure_reasons:
+    - Failed
+    - FailedScheduling
+    - BackOff
+    - FailedMount
+    - FailedAttachVolume
+    - FailedCreatePodSandBox
+    - FailedPreStopHook
+    - FailedCreate
+    - ErrorAddingResource
+    - ErrorUpdatingResource
+    - Preempted
+    - FailedToRetrieveImagePullSecret
+    - ErrImagePull
+    - ImagePullBackOff
+    - ExceededQuota
+    - ProvisioningFailed
+    - FailedGetScale
+    - FailedComputeMetrics
+    - StaticPodInstallerFailed
+
+  # Teardown noise: suppress Warning events that follow a terminal lifecycle step
+  lifecycle_terminal_reasons:
+    - Killing
+    - TerminationStart
+    - Killed
+    - TerminationPreShutdownHooksFinished
+    - TerminationMinimalShutdownDurationFinished
+    - TerminationStoppedServing
+    - Drain
+    - Cordon
+    - ShutdownInitiated
+
+  warnings_ignore_after_terminal:
+    - Unhealthy
+    - ProbeError
+
+  # Happy ending: downgrade investigate/requires_attention → normal
+  # when chain ends with a positive Normal-type reason.
+  happy_ending_positive_reasons:
+    - Started
+    - Pulled
+    - Created
+    - Scheduled
+    - ConnectivityRestored
+    - Uncordon
+    - NodeDone
+    - NodeReady
+    - CertificateUpdated
+    - CSRApproval
+    - TerminationGracefulTerminationFinished
+    - FeatureGatesInitialized
+    - CreatedSCCRanges
+    - SuccessfulAttachVolume
+    - RegisteredNode
+    - NodeHasSufficientMemory
+    - NodeHasNoDiskPressure
+    - NodeHasSufficientPID
+    - NodeAllocatableEnforced
+    - StaticPodInstallerCompleted
+    - Synced
+    - ProvisioningSucceeded
+    - Starting
+    - ConfigDriftMonitorStarted

@@ -2,7 +2,7 @@
 """
 IntelliAide ML Demo — no LLM required.
 
-Runs Phase 2 (analyze_data) and Phase 3 (chain_of_events) on the
+Runs Phase 2 (ml_compression) and Phase 3 (chain_of_events) on the
 bundled small must-gather fixture (ImagePullBackOff scenario).
 
 Usage:
@@ -99,7 +99,7 @@ def main() -> None:
     for f in files:
         print(f"      • {f}")
 
-    analysis = intelliaide.analyze_data(
+    analysis = intelliaide.ml_compression(
         session=session,
         files=files,
         must_gather_path=str(MG),

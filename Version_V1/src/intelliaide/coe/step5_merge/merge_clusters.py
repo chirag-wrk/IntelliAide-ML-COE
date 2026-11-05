@@ -1,0 +1,67 @@
+"""
+Step 5 -- Merge Clusters
+
+Aggregates per-cluster event rows from Step 4. Timestamps are parsed via
+step2_features.timestamps.parse_ts_utc_naive so min/max (first_seen, last_seen)
+never compare mixed timezone-aware and naive datetimes.
+
+For each cluster_key, aggregate:
+  - total_count:    sum of event counts
+  - first_seen:     min timestamp
+  - last_seen:      max timestamp
+  - sample_message: one representative message
+
+Input:  List[dict] -- cluster records from step4
+Output: List[dict] -- merged cluster summaries
+"""
+
+from __future__ import annotations
+
+from typing import List, Dict, Any
+
+from intelliaide.coe.step2_features.timestamps import parse_ts_utc_naive
+
+
+def _parse_ts(raw) -> datetime | None:
+    """Normalise K8s timestamp strings to naive UTC for safe min/max."""
+    if not raw:
+        return None
+    return parse_ts_utc_naive(str(raw))
+
+
+def run(clusters: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
+    """Merge events within each cluster → summary record."""
+    merged = []
+    for cluster in clusters:
+        events = cluster.get("events", [])
+        if not events:
+            continue
+
+        total_count = sum(ev.get("log_count", 1) for ev in events)
+
+        timestamps = []
+        for ev in events:
+            for field in ("firstTimestamp", "lastTimestamp"):
+                ts = _parse_ts(ev.get(field))
+                if ts:
+                    timestamps.append(ts)
+
+        first_seen = min(timestamps).isoformat() if timestamps else ""
+        last_seen = max(timestamps).isoformat() if timestamps else ""
+
+        sample = events[0].get("text", "") or events[0].get("masked_text", "")
+
+        merged.append({
+            "cluster_key": cluster.get("cluster_key", ""),
+            "entity_key": cluster.get("entity_key", ""),
+            "reason": cluster.get("reason", ""),
+            "template_id": cluster.get("template_id"),
+            "template": cluster.get("template", ""),
+            "total_count": total_count,
+            "first_seen": first_seen,
+            "last_seen": last_seen,
+            "sample_message": sample,
+            "event_count": len(events),
+        })
+
+    return merged
