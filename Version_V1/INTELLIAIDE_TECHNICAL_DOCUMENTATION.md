@@ -27,7 +27,8 @@ IntelliAide is an AI-powered Root Cause Analysis (RCA) library for OpenShift mus
 
 1. **`ml_compression()`** — Compresses and classifies must-gather files (YAML manifests, container logs) using Drain3 template mining and critical-field extraction. **Runs fully offline — no LLM, no API key, no network.**
 2. **`chain_of_events()`** — Builds a time-ordered event timeline from the classified data. **Also fully offline.**
-3. **`build_coe_chronology()`** — ML COE pipeline: Kubernetes **Event** YAML from a must-gather path → entity chains in **`chronology_chains.json`**. **Offline.** *(Distinct from `chain_of_events()` — see §3.5.)*
+3. **`build_coe_chronology()`** — ML COE pipeline: Kubernetes **Event** YAML → **`chronology_chains.json`** + offline **`chronology_report.html`**. **Offline.** *(Distinct from `chain_of_events()` — see §3.4.)*
+3b. **`export_coe_chronology_html()`** — Regenerate **`chronology_report.html`** from an existing COE JSON document (no pipeline re-run). **Offline.**
 4. **`select_files()`** — Uses an LLM to pick the most relevant files from a must-gather bundle. *(Requires LLM API key.)*
 5. **`perform_rca()`** — Sends classified data to an LLM for root cause analysis. *(Requires LLM API key.)*
 6. **`generate_causal_dag()`** — Extracts a causal graph from the RCA report. *(Requires LLM API key.)*
@@ -144,7 +145,8 @@ import intelliaide
 |---|---|---|
 | `ml_compression()` | ❌ No | Compresses and classifies YAML manifests + logs using Drain3 + critical-field extraction. Returns structured JSON summary of errors, warnings, anomalies. |
 | `chain_of_events()` | ❌ No | Builds a time-ordered event timeline from classified data + log timestamps. |
-| `build_coe_chronology()` | ❌ No | COE chronology: Event YAML from must-gather → `chronology_chains.json` (step 7 schema). |
+| `build_coe_chronology()` | ❌ No | Full **`chronology_chains.json`**; optional **`chronology_chains_ra_pods.json`**, **`chronology_report.html`** (flags default **true**). |
+| `export_coe_chronology_html()` | ❌ No | Render/write HTML from an existing COE JSON dict (regenerate report only). |
 | `select_files()` | ✅ Yes | LLM picks relevant files from a must-gather bundle based on a problem statement. |
 | `perform_rca()` | ✅ Yes | Sends classified data to LLM for root cause analysis. |
 | `generate_causal_dag()` | ✅ Yes | Extracts a causal DAG (cause→effect graph) from the RCA report. |
@@ -158,7 +160,40 @@ import intelliaide
 | `check_llm_availability()` | Verifies LLM API endpoint is reachable. |
 | `validate_token_budget()` | Pre-flight check: estimates if the request fits in the LLM context window. |
 
-### 3.4 Function Signatures
+### 3.4 Hydra (must-gather download)
+
+| Symbol | What It Does |
+|---|---|
+| `HydraClient` | Client for Red Hat Hydra support-case attachments API. |
+| `HydraAPIError` | Exception type for Hydra API failures. |
+| `download_must_gather_from_case()` | Download must-gather archive for a case number to local disk. |
+
+### 3.5 Function Signatures
+
+**`AnalysisSession`** — per-run workspace:
+
+```python
+session = intelliaide.AnalysisSession(workspace="/tmp/my-run")
+# session.session_id, session.workspace, session.results_dir
+```
+
+**`IntelliAideConfig`** — load once per run:
+
+```python
+config = intelliaide.IntelliAideConfig.from_file("config.json")
+# or: from_dict({...}), from_defaults()
+```
+
+**`select_files()`** — LLM file picking:
+
+```python
+paths = intelliaide.select_files(
+    session,
+    query="Pod CrashLoopBackOff in namespace X",
+    must_gather_root="/path/to/must-gather",
+    config=config,
+)
+```
 
 **`ml_compression()`** — the core offline function:
 
@@ -189,11 +224,32 @@ session = intelliaide.AnalysisSession(workspace="/tmp/my-run")
 result = intelliaide.build_coe_chronology(
     session,
     must_gather_path="/path/to/must-gather-root",
-    output_dir=None,       # default: session.results_dir / "coe"
+    output_dir=None,
+    export_html=None,           # default True (config step8_reports.export_html)
+    export_ra_pods_json=None,   # default True (config step8_reports.export_ra_pods_json)
 )
-# Writes: {output_dir}/chronology_chains.json
-# Returns: output_path, output_dir, summary, data (data == file JSON)
+# Always: chronology_chains.json
+# If export_ra_pods_json: chronology_chains_ra_pods.json (requires_attention Pod/* only)
+# If export_html: chronology_report.html (summary of full JSON)
+# Returns: output_path, optional ra_pods_output_path, optional html_output_path, data, ...
 ```
+
+**`export_coe_chronology_html()`** — regenerate HTML from JSON (optional path):
+
+```python
+import json
+with open(result["output_path"], encoding="utf-8") as f:
+    doc = json.load(f)
+intelliaide.export_coe_chronology_html(
+    doc,
+    "/path/to/chronology_report.html",
+    kind="all",              # default; matches resources/coe/config.yaml html_kind
+    samples=2,
+    json_source_path=result["output_path"],
+)
+```
+
+Or CLI: `python -m intelliaide.coe.step8.html_report --input chronology_chains.json --output chronology_report.html`
 
 | `must_gather_path` | Behavior |
 |---|---|
@@ -201,9 +257,24 @@ result = intelliaide.build_coe_chronology(
 | Directory of `*.yaml` / `*.yml` event files | Glob `dir/*.yaml` |
 | Single events YAML file or glob string | Used as-is |
 
-Pipeline is fixed to **hybrid clustering + Markov chains** (not configurable on the public API).
+Pipeline is fixed to **hybrid clustering + Markov chains** (not configurable on the public API). Report exports run in **step 8** (`step8_reports` in config).
 
-**`chain_of_events()` vs `build_coe_chronology()`:** `chain_of_events()` uses `ml_compression()` output (RCA timeline). `build_coe_chronology()` runs the COE 7-step pipeline on Kubernetes **Event** YAML only.
+**`perform_rca()`** / **`generate_causal_dag()`** / **`continue_with_feedback()`**:
+
+```python
+rca = intelliaide.perform_rca(session, analysis=result, config=config, query="...")
+dag = intelliaide.generate_causal_dag(session, rca_text=rca.get("report", ""), config=config)
+deep = intelliaide.continue_with_feedback(session, prior_session_id=..., feedback="...", config=config)
+```
+
+**`check_llm_availability()`** / **`validate_token_budget()`**:
+
+```python
+intelliaide.check_llm_availability(config)
+intelliaide.validate_token_budget(session, config=config, estimated_tokens=...)
+```
+
+**`chain_of_events()` vs `build_coe_chronology()`:** `chain_of_events()` uses `ml_compression()` output (RCA timeline). `build_coe_chronology()` runs the COE 7-step pipeline on Kubernetes **Event** YAML only and always emits JSON + HTML.
 
 **`run()`** — full pipeline shortcut:
 
@@ -406,7 +477,22 @@ for event in events[:5]:
     print(f"{event['timestamp']}  [{event['source']}]  {event['description'][:80]}")
 ```
 
-### 4.4 Full Pipeline with LLM (Requires API Key)
+### 4.4 COE chronology only (offline JSON + HTML)
+
+```python
+import intelliaide
+
+session = intelliaide.AnalysisSession(workspace="/tmp/coe-run")
+result = intelliaide.build_coe_chronology(
+    session,
+    must_gather_path="tests/fixtures/coe/sample_events.yaml",
+)
+print(result["output_path"])       # .../coe/chronology_chains.json
+print(result["html_output_path"])  # .../coe/chronology_report.html
+# Open html_output_path in a browser (offline report)
+```
+
+### 4.5 Full Pipeline with LLM (Requires API Key)
 
 ```python
 import intelliaide

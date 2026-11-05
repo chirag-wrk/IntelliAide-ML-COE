@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from intelliaide.coe.input_resolver import resolve_coe_input
-from intelliaide.coe.mg_root import events_glob_for_mg_root, find_mg_root
+from intelliaide.coe.ingress import resolve_coe_input
+from intelliaide.coe.ingress.mg_root import events_glob_for_mg_root, find_mg_root
 
 
 @pytest.fixture

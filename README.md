@@ -1,6 +1,22 @@
 ### Functional Documentation ###
 https://gitlab.cee.redhat.com/intelliaide-debug/intelliaide-intermediate-deliverables/-/blob/GCP_Version/Version_V1/AGENTIC_FRAMEWORK_DOCUMENTATION.md?ref_type=heads
 
+### Python library (offline ML, COE, LLM RCA)
+
+Install and call pipeline functions from **`Version_V1/`**:
+
+```bash
+cd Version_V1
+pip install -e .
+python -c "import intelliaide; print(intelliaide.__version__)"
+```
+
+- **Integration guide (all public APIs):** [Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md)
+- **Quick API table:** [Version_V1/README.md](Version_V1/README.md)
+- **COE JSON + HTML:** `intelliaide.build_coe_chronology(session, must_gather_path)` → `chronology_chains.json` and `chronology_report.html`
+
+The sections below describe the **OpenShift-deployed FastAPI + React UI**, not the Python library alone.
+
 ### GCP_ChatUI — Must-Gather Analysis UI (Vertex AI Claude) + OpenShift Manifests
 
 This repo contains:

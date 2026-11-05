@@ -30,7 +30,7 @@ import re
 from datetime import datetime
 from typing import Dict, Any, List, Tuple, Optional
 
-from intelliaide.coe.entity_keys import (
+from intelliaide.coe.step7_combine.entity_keys import (
     is_pod_entity_key,
     namespace_from_entity_key,
     pod_name_from_entity_key,

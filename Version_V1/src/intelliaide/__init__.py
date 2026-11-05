@@ -32,6 +32,7 @@ from intelliaide.api_run import continue_with_feedback
 from intelliaide.api_check_llm import check_llm_availability
 from intelliaide.api_validate_token_budget import validate_token_budget
 from intelliaide.api_build_coe_chronology import build_coe_chronology
+from intelliaide.coe.step8.html_report import export_coe_chronology_html
 
 # Hydra API for downloading must-gather dumps from Red Hat support cases
 from intelliaide.hydra_client import (
@@ -55,6 +56,7 @@ __all__ = [
     "check_llm_availability",
     "validate_token_budget",
     "build_coe_chronology",
+    "export_coe_chronology_html",
     "HydraClient",
     "HydraAPIError",
     "download_must_gather_from_case",

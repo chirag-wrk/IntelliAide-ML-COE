@@ -151,3 +151,10 @@ step7_combine:
     - ProvisioningSucceeded
     - Starting
     - ConfigDriftMonitorStarted
+
+step8_reports:
+  export_html: true          # chronology_report.html (summary of full step 7 JSON)
+  export_ra_pods_json: true  # chronology_chains_ra_pods.json (requires_attention Pod/*)
+  html_kind: all             # resource scope in HTML (Pod, Node, PVC, or all)
+  html_samples: 2            # investigate/normal sample rows in HTML
+  # html_title: null         # default: COE chronology — {session_id}
