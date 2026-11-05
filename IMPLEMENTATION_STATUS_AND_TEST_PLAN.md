@@ -75,19 +75,26 @@ src/intelliaide/
 
 ### 2. Public API (✅ Complete)
 
-All 9 functions exposed in `intelliaide.__all__`:
+All symbols exported in `intelliaide.__all__`:
 
-| Function | File | Status |
+| Function / class | File / module | Status |
 |----------|------|--------|
+| `AnalysisSession` | session.py | ✅ Implemented |
+| `IntelliAideConfig` | config.py | ✅ Implemented |
 | `select_files()` | api_select_files.py | ✅ Implemented |
-| `analyze_data()` | api_analyze_data.py | ✅ Implemented |
+| `ml_compression()` / `analyze_data()` | api_analyze_data.py | ✅ Implemented |
 | `chain_of_events()` | api_chain_of_events.py | ✅ Implemented |
+| `build_coe_chronology()` | api_build_coe_chronology.py | ✅ Implemented — writes **JSON + HTML** always |
+| `export_coe_chronology_html()` | coe/html_report.py | ✅ Implemented — regenerate HTML from COE JSON |
 | `perform_rca()` | api_perform_rca.py | ✅ Implemented |
 | `generate_causal_dag()` | api_generate_causal_dag.py | ✅ Implemented |
 | `run()` | api_run.py | ✅ Implemented |
 | `continue_with_feedback()` | api_run.py | ✅ Implemented |
 | `check_llm_availability()` | api_check_llm.py | ✅ Implemented |
 | `validate_token_budget()` | api_validate_token_budget.py | ✅ Implemented |
+| `HydraClient`, `HydraAPIError`, `download_must_gather_from_case()` | hydra_client.py | ✅ Implemented |
+
+**How to call each symbol:** [Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md) §3–§4.
 
 ---
 

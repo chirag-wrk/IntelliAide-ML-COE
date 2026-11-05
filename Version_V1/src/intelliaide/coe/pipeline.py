@@ -1,4 +1,4 @@
-"""Run the 7-step COE chronology pipeline (hybrid clustering + Markov chains only)."""
+"""Run the COE chronology pipeline (steps 1–8)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from intelliaide.coe.step7_combine.combine_outputs import (
     build_entity_namespace_map,
     run as step7_run,
 )
+from intelliaide.coe.step8 import report_exports as step8_run
 
 
 def load_default_coe_config() -> dict:
@@ -31,7 +32,7 @@ def load_default_coe_config() -> dict:
 
 
 def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Execute steps 1–7. Returns (step7_file_payload, step7_run_summary)."""
+    """Execute steps 1–8. Returns (step7 JSON payload, combined run summary)."""
     events, ingestion_report = step1_run_with_report(cfg)
     if not events:
         raise ValueError(
@@ -55,5 +56,11 @@ def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     out_path = summary["output_path"]
     with open(out_path, "r", encoding="utf-8") as f:
         file_payload = json.load(f)
+
+    cfg.setdefault("_report_context", {})
+    cfg["_report_context"].setdefault("json_source_path", out_path)
+
+    export_summary = step8_run.run(file_payload, cfg)
+    summary.update(export_summary)
 
     return file_payload, summary

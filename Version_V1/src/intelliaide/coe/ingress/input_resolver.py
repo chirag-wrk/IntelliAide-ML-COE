@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from intelliaide.coe.mg_root import events_glob_for_mg_root, find_mg_root
+from intelliaide.coe.ingress.mg_root import events_glob_for_mg_root, find_mg_root
 
 
 def _yaml_files_in_directory(directory: Path) -> list[Path]:

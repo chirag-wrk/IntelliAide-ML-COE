@@ -613,6 +613,8 @@ The frontend:
 
 ## 10. API Reference
 
+> **Python library vs HTTP API:** This section documents the **FastAPI HTTP server** (`Version_V1/api.py`) used by the portal. To call **`import intelliaide`** pipeline functions (`build_coe_chronology`, `ml_compression`, `run`, etc.), see [Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md).
+
 | Method | Path | Body / Params | Response |
 |---|---|---|---|
 | `GET` | `/health` | — | `{ status: "ok" }` |

@@ -2,10 +2,13 @@
 
 AI-powered Root Cause Analysis for OpenShift must-gather data.
 
+**Full Python API reference:** [INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](INTELLIAIDE_TECHNICAL_DOCUMENTATION.md) (signatures, LLM vs offline, examples).
+
 ## Installation
 
 ```bash
-pip install intelliaide
+cd Version_V1
+pip install -e .
 ```
 
 With optional extras:
@@ -24,7 +27,7 @@ import intelliaide
 session = intelliaide.AnalysisSession(workspace="/tmp/analysis-001")
 config = intelliaide.IntelliAideConfig.from_file("config.json")
 
-# Full pipeline
+# Full pipeline (LLM)
 result = intelliaide.run(session, user_query="Pod CrashLoopBackOff in namespace X",
                          must_gather_root="/path/to/must-gather", config=config)
 
@@ -33,20 +36,31 @@ files = intelliaide.select_files(session, query="...", must_gather_root="...", c
 analysis = intelliaide.ml_compression(session, files=["file1.yaml"], config=config)
 events = intelliaide.chain_of_events(yaml_payload=analysis, log_entries=[])
 rca = intelliaide.perform_rca(session, analysis=analysis, config=config, query="...")
+
+# COE chronology (offline) — always JSON + HTML
+coe = intelliaide.build_coe_chronology(session, "/path/to/must-gather-or-events.yaml")
+# coe["output_path"], coe["html_output_path"]
 ```
 
-## Architecture
+## Public API (`intelliaide.__all__`)
 
-All pipeline stages are independently callable:
+| Symbol | LLM? | Description |
+|--------|------|-------------|
+| `AnalysisSession` | — | Per-run workspace and results directory |
+| `IntelliAideConfig` | — | Config from file, dict, or defaults |
+| `select_files` | Yes | LLM-driven file selection |
+| `ml_compression` | No | ML compression / classification (`analyze_data` alias) |
+| `chain_of_events` | No | Time-ordered timeline from ML output |
+| `build_coe_chronology` | No | Full JSON; optional RA Pod JSON + HTML (flags default on) |
+| `export_coe_chronology_html` | No | Regenerate HTML from COE JSON |
+| `perform_rca` | Yes | LLM root cause analysis |
+| `generate_causal_dag` | Yes | Causal DAG from RCA |
+| `run` | Yes | Full RCA pipeline |
+| `continue_with_feedback` | Yes | Deeper analysis from user feedback |
+| `check_llm_availability` | — | LLM health check |
+| `validate_token_budget` | — | Token budget pre-flight |
+| `HydraClient` | — | Red Hat Hydra API client |
+| `HydraAPIError` | — | Hydra error type |
+| `download_must_gather_from_case` | — | Download must-gather from case number |
 
-| Function | Description |
-|----------|-------------|
-| `intelliaide.select_files()` | LLM-driven file selection from must-gather |
-| `intelliaide.ml_compression()` | ML compression & classification of YAML/log/JSON files |
-| `intelliaide.chain_of_events()` | Time-ordered chronology from analysis |
-| `intelliaide.build_coe_chronology()` | COE chronology from must-gather Event YAML (JSON) |
-| `intelliaide.perform_rca()` | LLM-powered root cause analysis |
-| `intelliaide.generate_causal_dag()` | Causal DAG extraction from RCA |
-| `intelliaide.run()` | Full pipeline (composes all above) |
-| `intelliaide.check_llm_availability()` | LLM health check |
-| `intelliaide.validate_token_budget()` | Token budget pre-flight |
+Parameter details and copy-paste examples: **§3–§4** in [INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](INTELLIAIDE_TECHNICAL_DOCUMENTATION.md).

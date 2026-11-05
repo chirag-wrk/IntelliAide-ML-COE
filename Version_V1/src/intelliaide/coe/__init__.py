@@ -1,6 +1,12 @@
-"""COE chronology pipeline (vendored from coe-ml / chronology-builder)."""
+"""COE chronology pipeline package.
 
-from intelliaide.coe.input_resolver import resolve_coe_input
+Layout ([PYTHON-PKG] PyPA domain package):
+- ``ingress/`` — must-gather input resolution (pre-pipeline)
+- ``step1_parse`` … ``step8`` — pipeline stages
+- ``pipeline.py`` — orchestrator (steps 1–8)
+"""
+
+from intelliaide.coe.ingress import resolve_coe_input
 from intelliaide.coe.pipeline import run_coe_pipeline
 
 __all__ = ["resolve_coe_input", "run_coe_pipeline"]
