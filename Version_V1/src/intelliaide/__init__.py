@@ -6,8 +6,9 @@ All pipeline stages are independently callable:
     import intelliaide
 
     intelliaide.select_files(...)
-    intelliaide.analyze_data(...)
+    intelliaide.ml_compression(...)
     intelliaide.chain_of_events(...)
+    intelliaide.build_coe_chronology(...)
     intelliaide.perform_rca(...)
     intelliaide.generate_causal_dag(...)
     intelliaide.run(...)
@@ -21,7 +22,8 @@ from intelliaide.session import AnalysisSession
 
 # Top-level convenience API — each function is independently callable
 from intelliaide.api_select_files import select_files
-from intelliaide.api_analyze_data import analyze_data
+from intelliaide.api_analyze_data import ml_compression
+from intelliaide.api_analyze_data import analyze_data  # backward-compatible alias
 from intelliaide.api_chain_of_events import chain_of_events
 from intelliaide.api_perform_rca import perform_rca
 from intelliaide.api_generate_causal_dag import generate_causal_dag
@@ -29,6 +31,7 @@ from intelliaide.api_run import run
 from intelliaide.api_run import continue_with_feedback
 from intelliaide.api_check_llm import check_llm_availability
 from intelliaide.api_validate_token_budget import validate_token_budget
+from intelliaide.api_build_coe_chronology import build_coe_chronology
 
 # Hydra API for downloading must-gather dumps from Red Hat support cases
 from intelliaide.hydra_client import (
@@ -42,7 +45,8 @@ __all__ = [
     "IntelliAideConfig",
     "AnalysisSession",
     "select_files",
-    "analyze_data",
+    "ml_compression",
+    "analyze_data",  # backward-compatible alias for ml_compression
     "chain_of_events",
     "perform_rca",
     "generate_causal_dag",
@@ -50,6 +54,7 @@ __all__ = [
     "continue_with_feedback",
     "check_llm_availability",
     "validate_token_budget",
+    "build_coe_chronology",
     "HydraClient",
     "HydraAPIError",
     "download_must_gather_from_case",

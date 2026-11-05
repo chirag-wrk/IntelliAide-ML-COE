@@ -30,7 +30,7 @@ result = intelliaide.run(session, user_query="Pod CrashLoopBackOff in namespace 
 
 # Or call stages independently
 files = intelliaide.select_files(session, query="...", must_gather_root="...", config=config)
-analysis = intelliaide.analyze_data(session, files=["file1.yaml"], config=config)
+analysis = intelliaide.ml_compression(session, files=["file1.yaml"], config=config)
 events = intelliaide.chain_of_events(yaml_payload=analysis, log_entries=[])
 rca = intelliaide.perform_rca(session, analysis=analysis, config=config, query="...")
 ```
@@ -42,8 +42,9 @@ All pipeline stages are independently callable:
 | Function | Description |
 |----------|-------------|
 | `intelliaide.select_files()` | LLM-driven file selection from must-gather |
-| `intelliaide.analyze_data()` | ML classification of YAML/log/JSON files |
+| `intelliaide.ml_compression()` | ML compression & classification of YAML/log/JSON files |
 | `intelliaide.chain_of_events()` | Time-ordered chronology from analysis |
+| `intelliaide.build_coe_chronology()` | COE chronology from must-gather Event YAML (JSON) |
 | `intelliaide.perform_rca()` | LLM-powered root cause analysis |
 | `intelliaide.generate_causal_dag()` | Causal DAG extraction from RCA |
 | `intelliaide.run()` | Full pipeline (composes all above) |

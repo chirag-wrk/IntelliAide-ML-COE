@@ -1,8 +1,10 @@
 """
-intelliaide.analyze_data — independently callable data analysis.
+intelliaide.ml_compression — ML-based compression and classification
+of must-gather files.
 
-Wraps DataAnalyzer.analyze_files() to run ML classification on
-YAML, log, and JSON files from a must-gather bundle.
+Reads YAML manifests and log files, extracts critical fields, and uses
+Drain3 template mining + pattern classification to compress thousands
+of lines into a compact JSON summary of errors, warnings, and anomalies.
 
 Supports two workflows:
 1. Local must-gather: provide must_gather_path
@@ -17,7 +19,7 @@ from intelliaide.session import AnalysisSession
 from intelliaide.hydra_client import HydraClient
 
 
-def analyze_data(
+def ml_compression(
     session: AnalysisSession,
     files: List[str],
     config: Optional[IntelliAideConfig] = None,
@@ -28,21 +30,25 @@ def analyze_data(
     must_gather_path: Optional[str] = None,
     case_number: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Analyze must-gather files using ML classification (Drain3).
+    """Compress and classify must-gather files using ML (Drain3).
+
+    Reads YAML manifests and log files, extracts critical fields, and
+    uses Drain3 template mining to compress raw data into a structured
+    JSON summary of errors, warnings, anomalies, and log patterns.
 
     **Workflow 1: Local must-gather dump**
-    >>> result = analyze_data(
+    >>> result = ml_compression(
     ...     session=session,
     ...     files=["pods.yaml", "events.yaml"],
     ...     must_gather_path="/path/to/dump"
     ... )
 
     **Workflow 2: Download from Red Hat case**
-    >>> result = analyze_data(
+    >>> result = ml_compression(
     ...     session=session,
     ...     files=["pods.yaml", "events.yaml"],
     ...     case_number="01234567",
-    ...     config=config  # Must have hydra_api_key set
+    ...     config=config  # OAuth2 Hydra client (no user API key)
     ... )
 
     Parameters
@@ -91,17 +97,16 @@ def analyze_data(
     if must_gather_path:
         # Workflow 1: User provided local path
         base_dir = must_gather_path
-        print(f"[analyze_data] Using local must-gather: {must_gather_path}")
+        print(f"[ml_compression] Using local must-gather: {must_gather_path}")
 
     elif case_number:
         # Workflow 2: Download from Hydra API (OAuth2 - no API key needed)
-        print(f"[analyze_data] Downloading must-gather for case {case_number}...")
+        print(f"[ml_compression] Downloading must-gather for case {case_number}...")
 
-        # ✅ OAuth2 has built-in credentials - no API key needed!
         client = HydraClient()
 
         base_dir = client.download_must_gather(case_number)
-        print(f"[analyze_data] Must-gather downloaded to: {base_dir}")
+        print(f"[ml_compression] Must-gather downloaded to: {base_dir}")
 
     # Run ML classification
     analyzer = DataAnalyzer(must_gather_base_dir=base_dir)
@@ -110,3 +115,7 @@ def analyze_data(
         file_types=file_types,
         suggested_files_with_priority=suggested_files_with_priority,
     )
+
+
+# Backward-compatible alias (old name)
+analyze_data = ml_compression

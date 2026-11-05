@@ -99,7 +99,7 @@ def load_config(config_path: Optional[str] = None) -> Dict:
 
 
 # Single source of truth: folder containing must-gather documentation for LLM file selection.
-# Priority: config.json "must_gather_docs_dir" → app_paths.get_must_gather_docs_dir() → fallback DataSource/.
+# Priority: config.json "must_gather_docs_dir" → app_paths.get_must_gather_docs_dir() → fallback datasource/.
 def _resolve_must_gather_docs_dir() -> str:
     """Resolve the must-gather docs directory from config.json, app_paths, or fallback."""
     _script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -136,8 +136,14 @@ def _resolve_must_gather_docs_dir() -> str:
     except ImportError:
         pass
 
-    # 3. Fallback: DataSource is one level up from Main-program/
-    return os.path.join(_project_root, "DataSource")
+    # 3. Fallback: datasource directory at project root (try lowercase, then legacy capitalized)
+    ds = os.path.join(_project_root, "datasource")
+    if os.path.isdir(ds):
+        return ds
+    legacy = os.path.join(_project_root, "DataSource")
+    if os.path.isdir(legacy):
+        return legacy
+    return ds
 
 
 MUST_GATHER_DOCS_DIR_DEFAULT = _resolve_must_gather_docs_dir()

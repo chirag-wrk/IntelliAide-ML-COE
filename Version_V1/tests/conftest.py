@@ -70,7 +70,7 @@ def sample_config(tmp_path):
         "exit_after_analysis": False,
         "quiet": True,
         "always_include_kubelet_files": False,
-        "must_gather_docs_dir": "DataSource",
+        "must_gather_docs_dir": "datasource",
         "must_gather_base_dir": "",
         "claude": {
             "api_key": "test-key-not-real",

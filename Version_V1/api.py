@@ -138,12 +138,8 @@ _HYDRA_DL_BASE = "https://attachments.access.redhat.com/hydra/rest/cases"
 _HYDRA_SSO_URL = (
     "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token"
 )
-_HYDRA_CLIENT_ID = os.environ.get(
-    "HYDRA_CLIENT_ID", "251e51e5-a80a-4cf4-8543-051aa196e44d"
-)
-_HYDRA_CLIENT_SECRET = os.environ.get(
-    "HYDRA_CLIENT_SECRET", "qTNR50Z87C5R5OeUIvAQwmWAslr47l3H"
-)
+_HYDRA_CLIENT_ID = os.environ.get("HYDRA_CLIENT_ID", "")
+_HYDRA_CLIENT_SECRET = os.environ.get("HYDRA_CLIENT_SECRET", "")
 
 # Optional: set HYDRA_STUB_DIR to a local directory with a .zip/.tar.gz to
 # bypass the live Hydra API (useful when VPN is unavailable during dev).

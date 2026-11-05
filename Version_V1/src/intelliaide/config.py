@@ -105,7 +105,7 @@ class IntelliAideConfig:
 
     @property
     def must_gather_docs_dir(self) -> str:
-        return self._data.get("must_gather_docs_dir", "DataSource")
+        return self._data.get("must_gather_docs_dir", "datasource")
 
     @property
     def must_gather_base_dir(self) -> str:
