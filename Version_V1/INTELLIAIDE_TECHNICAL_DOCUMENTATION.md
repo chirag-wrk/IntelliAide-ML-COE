@@ -3,8 +3,7 @@
 **Module:** `intelliaide`
 **Version:** 0.1.0
 **Python:** ≥ 3.11
-**Wheel:** `intelliaide-0.1.0-py3-none-any.whl` (pure Python — works on x86_64 and aarch64)
-**Last Updated:** September 2026
+**Wheel:** `Version_V1/dist/intelliaide-0.1.0-py3-none-any.whl` (pure Python — works on x86_64 and aarch64) **Last Updated:** September 2026
 
 ---
 
@@ -25,14 +24,15 @@ IntelliAide is an AI-powered Root Cause Analysis (RCA) library for OpenShift mus
 
 ### What It Does
 
-1. **`ml_compression()`** — Compresses and classifies must-gather files (YAML manifests, container logs) using Drain3 template mining and critical-field extraction. **Runs fully offline — no LLM, no API key, no network.**
-2. **`chain_of_events()`** — Builds a time-ordered event timeline from the classified data. **Also fully offline.**
-3. **`build_coe_chronology()`** — ML COE pipeline: Kubernetes **Event** YAML → **`chronology_chains.json`** + offline **`chronology_report.html`**. **Offline.** *(Distinct from `chain_of_events()` — see §3.4.)*
-3b. **`export_coe_chronology_html()`** — Regenerate **`chronology_report.html`** from an existing COE JSON document (no pipeline re-run). **Offline.**
-4. **`select_files()`** — Uses an LLM to pick the most relevant files from a must-gather bundle. *(Requires LLM API key.)*
-5. **`perform_rca()`** — Sends classified data to an LLM for root cause analysis. *(Requires LLM API key.)*
-6. **`generate_causal_dag()`** — Extracts a causal graph from the RCA report. *(Requires LLM API key.)*
-7. **`run()`** — Runs the full pipeline end-to-end (composes all of the above). *(Requires LLM API key.)*
+1. `ml_compression()` — Compresses and classifies must-gather files (YAML manifests, container logs) using Drain3 template mining and critical-field extraction. **Runs fully offline — no LLM, no API key, no network.**
+2. `chain_of_events()` — Builds a time-ordered event timeline from the classified data. **Also fully offline.**
+3. `build_coe_chronology()` — ML COE pipeline: Kubernetes **Event** YAML → `chronology_chains.json` + offline `chronology_report.html`. **Offline.** *(Distinct from* `chain_of_events()` *— see §3.4.)*
+
+3b. `export_coe_chronology_html()` — Regenerate `chronology_report.html` from an existing COE JSON document (no pipeline re-run). **Offline.**
+4. `select_files()` — Uses an LLM to pick the most relevant files from a must-gather bundle. *(Requires LLM API key.)*
+5. `perform_rca()` — Sends classified data to an LLM for root cause analysis. *(Requires LLM API key.)*
+6. `generate_causal_dag()` — Extracts a causal graph from the RCA report. *(Requires LLM API key.)*
+7. `run()` — Runs the full pipeline end-to-end (composes all of the above). *(Requires LLM API key.)*
 
 ### Pipeline Diagram
 
@@ -69,7 +69,11 @@ Full pipeline shortcut: intelliaide.run()  (composes all of the above)
 
 ---
 
+
+
 ## 2. Installation
+
+
 
 ### From Wheel File (Recommended)
 
@@ -80,12 +84,16 @@ You will receive the wheel file `intelliaide-0.1.0-py3-none-any.whl` via shared 
 pip install intelliaide-0.1.0-py3-none-any.whl
 ```
 
+
+
 ### Verify Installation
 
 ```bash
 $ python -c "import intelliaide; print(intelliaide.__version__)"
 0.1.0
 ```
+
+
 
 ### Offline / Air-Gapped Installation
 
@@ -106,23 +114,31 @@ pip download intelliaide-0.1.0-py3-none-any.whl -d ./intelliaide-offline/
 pip install --no-index --find-links ./intelliaide-offline/ intelliaide
 ```
 
+
+
 ### Prerequisites
 
 - **Python 3.11+** (3.12 also supported)
 - **OS:** Linux (Fedora, RHEL), macOS
 - **Architecture:** The wheel is `py3-none-any` — same file works on x86_64 and aarch64
 
+
+
 ### Core Dependencies (auto-installed with the wheel)
 
-| Package | Purpose |
-|---|---|
-| `PyYAML` | YAML file parsing |
-| `drain3` | Drain3 log template mining |
-| `odfpy` | ODF document parsing for keyfields reference data |
-| `requests` | HTTP client (for LLM API calls) |
-| `google-auth` | GCP Vertex AI authentication |
+
+| Package       | Purpose                                           |
+| ------------- | ------------------------------------------------- |
+| `PyYAML`      | YAML file parsing                                 |
+| `drain3`      | Drain3 log template mining                        |
+| `odfpy`       | ODF document parsing for keyfields reference data |
+| `requests`    | HTTP client (for LLM API calls)                   |
+| `google-auth` | GCP Vertex AI authentication                      |
+
 
 ---
+
+
 
 ## 3. API Reference
 
@@ -132,59 +148,77 @@ All functions are imported directly from `intelliaide`:
 import intelliaide
 ```
 
+
+
 ### 3.1 Core Classes
 
-| Class | Description |
-|---|---|
-| `IntelliAideConfig` | Configuration container. Load from JSON file, dict, or defaults. |
-| `AnalysisSession` | Isolated per-analysis workspace. Manages session ID, workspace, and results directory. |
+
+| Class               | Description                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| `IntelliAideConfig` | Configuration container. Load from JSON file, dict, or defaults.                       |
+| `AnalysisSession`   | Isolated per-analysis workspace. Manages session ID, workspace, and results directory. |
+
+
+
 
 ### 3.2 Pipeline Functions
 
-| Function | Needs LLM? | What It Does |
-|---|---|---|
-| `ml_compression()` | ❌ No | Compresses and classifies YAML manifests + logs using Drain3 + critical-field extraction. Returns structured JSON summary of errors, warnings, anomalies. |
-| `chain_of_events()` | ❌ No | Builds a time-ordered event timeline from classified data + log timestamps. |
-| `build_coe_chronology()` | ❌ No | Full **`chronology_chains.json`**; optional **`chronology_chains_ra_pods.json`**, **`chronology_report.html`** (flags default **true**). |
-| `export_coe_chronology_html()` | ❌ No | Render/write HTML from an existing COE JSON dict (regenerate report only). |
-| `select_files()` | ✅ Yes | LLM picks relevant files from a must-gather bundle based on a problem statement. |
-| `perform_rca()` | ✅ Yes | Sends classified data to LLM for root cause analysis. |
-| `generate_causal_dag()` | ✅ Yes | Extracts a causal DAG (cause→effect graph) from the RCA report. |
-| `run()` | ✅ Yes | Full pipeline: select_files → ml_compression → chain_of_events → perform_rca → generate_causal_dag. |
-| `continue_with_feedback()` | ✅ Yes | Deepens a previous RCA based on user feedback. |
+
+| Function                       | Needs LLM? | What It Does                                                                                                                                              |
+| ------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ml_compression()`             | ❌ No       | Compresses and classifies YAML manifests + logs using Drain3 + critical-field extraction. Returns structured JSON summary of errors, warnings, anomalies. |
+| `chain_of_events()`            | ❌ No       | Builds a time-ordered event timeline from classified data + log timestamps.                                                                               |
+| `build_coe_chronology()`       | ❌ No       | Full `chronology_chains.json`; optional `chronology_chains_ra_pods.json`, `chronology_report.html` (flags default **true**).                              |
+| `export_coe_chronology_html()` | ❌ No       | Render/write HTML from an existing COE JSON dict (regenerate report only).                                                                                |
+| `select_files()`               | ✅ Yes      | LLM picks relevant files from a must-gather bundle based on a problem statement.                                                                          |
+| `perform_rca()`                | ✅ Yes      | Sends classified data to LLM for root cause analysis.                                                                                                     |
+| `generate_causal_dag()`        | ✅ Yes      | Extracts a causal DAG (cause→effect graph) from the RCA report.                                                                                           |
+| `run()`                        | ✅ Yes      | Full pipeline: select_files → ml_compression → chain_of_events → perform_rca → generate_causal_dag.                                                       |
+| `continue_with_feedback()`     | ✅ Yes      | Deepens a previous RCA based on user feedback.                                                                                                            |
+
+
+
 
 ### 3.3 Utility Functions
 
-| Function | What It Does |
-|---|---|
-| `check_llm_availability()` | Verifies LLM API endpoint is reachable. |
-| `validate_token_budget()` | Pre-flight check: estimates if the request fits in the LLM context window. |
+
+| Function                   | What It Does                                                               |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `check_llm_availability()` | Verifies LLM API endpoint is reachable.                                    |
+| `validate_token_budget()`  | Pre-flight check: estimates if the request fits in the LLM context window. |
+
+
+
 
 ### 3.4 Hydra (must-gather download)
 
-| Symbol | What It Does |
-|---|---|
-| `HydraClient` | Client for Red Hat Hydra support-case attachments API. |
-| `HydraAPIError` | Exception type for Hydra API failures. |
+
+| Symbol                             | What It Does                                                  |
+| ---------------------------------- | ------------------------------------------------------------- |
+| `HydraClient`                      | Client for Red Hat Hydra support-case attachments API.        |
+| `HydraAPIError`                    | Exception type for Hydra API failures.                        |
 | `download_must_gather_from_case()` | Download must-gather archive for a case number to local disk. |
+
+
+
 
 ### 3.5 Function Signatures
 
-**`AnalysisSession`** — per-run workspace:
+`AnalysisSession` — per-run workspace:
 
 ```python
 session = intelliaide.AnalysisSession(workspace="/tmp/my-run")
 # session.session_id, session.workspace, session.results_dir
 ```
 
-**`IntelliAideConfig`** — load once per run:
+`IntelliAideConfig` — load once per run:
 
 ```python
 config = intelliaide.IntelliAideConfig.from_file("config.json")
 # or: from_dict({...}), from_defaults()
 ```
 
-**`select_files()`** — LLM file picking:
+`select_files()` — LLM file picking:
 
 ```python
 paths = intelliaide.select_files(
@@ -195,7 +229,7 @@ paths = intelliaide.select_files(
 )
 ```
 
-**`ml_compression()`** — the core offline function:
+`ml_compression()` — the core offline function:
 
 ```python
 result = intelliaide.ml_compression(
@@ -207,7 +241,7 @@ result = intelliaide.ml_compression(
 # Returns: dict with keys: data, ml_classification_result, log_processing_result, analyzed_files
 ```
 
-**`chain_of_events()`** — build timeline from classified data:
+`chain_of_events()` — build timeline from classified data:
 
 ```python
 events = intelliaide.chain_of_events(
@@ -217,7 +251,7 @@ events = intelliaide.chain_of_events(
 # Returns: list[dict] — each entry has timestamp, source, description
 ```
 
-**`build_coe_chronology()`** — COE entity chains from must-gather Event YAML (OAPE-1057):
+`build_coe_chronology()` — COE entity chains from must-gather Event YAML (OAPE-1057):
 
 ```python
 session = intelliaide.AnalysisSession(workspace="/tmp/my-run")
@@ -234,7 +268,7 @@ result = intelliaide.build_coe_chronology(
 # Returns: output_path, optional ra_pods_output_path, optional html_output_path, data, ...
 ```
 
-**`export_coe_chronology_html()`** — regenerate HTML from JSON (optional path):
+`export_coe_chronology_html()` — regenerate HTML from JSON (optional path):
 
 ```python
 import json
@@ -251,15 +285,17 @@ intelliaide.export_coe_chronology_html(
 
 Or CLI: `python -m intelliaide.coe.step8.html_report --input chronology_chains.json --output chronology_report.html`
 
-| `must_gather_path` | Behavior |
-|---|---|
+
+| `must_gather_path`                                  | Behavior                     |
+| --------------------------------------------------- | ---------------------------- |
 | MG directory (with `namespaces/*/core/events.yaml`) | Auto-expanded to events glob |
-| Directory of `*.yaml` / `*.yml` event files | Glob `dir/*.yaml` |
-| Single events YAML file or glob string | Used as-is |
+| Directory of `*.yaml` / `*.yml` event files         | Glob `dir/*.yaml`            |
+| Single events YAML file or glob string              | Used as-is                   |
+
 
 Pipeline is fixed to **hybrid clustering + Markov chains** (not configurable on the public API). Report exports run in **step 8** (`step8_reports` in config).
 
-**`perform_rca()`** / **`generate_causal_dag()`** / **`continue_with_feedback()`**:
+`perform_rca()` / `generate_causal_dag()` / `continue_with_feedback()`:
 
 ```python
 rca = intelliaide.perform_rca(session, analysis=result, config=config, query="...")
@@ -267,16 +303,16 @@ dag = intelliaide.generate_causal_dag(session, rca_text=rca.get("report", ""), c
 deep = intelliaide.continue_with_feedback(session, prior_session_id=..., feedback="...", config=config)
 ```
 
-**`check_llm_availability()`** / **`validate_token_budget()`**:
+`check_llm_availability()` / `validate_token_budget()`:
 
 ```python
 intelliaide.check_llm_availability(config)
 intelliaide.validate_token_budget(session, config=config, estimated_tokens=...)
 ```
 
-**`chain_of_events()` vs `build_coe_chronology()`:** `chain_of_events()` uses `ml_compression()` output (RCA timeline). `build_coe_chronology()` runs the COE 7-step pipeline on Kubernetes **Event** YAML only and always emits JSON + HTML.
+`chain_of_events()` **vs** `build_coe_chronology()`**:** `chain_of_events()` uses `ml_compression()` output (RCA timeline). `build_coe_chronology()` runs the COE 7-step pipeline on Kubernetes **Event** YAML only and always emits JSON + HTML.
 
-**`run()`** — full pipeline shortcut:
+`run()` — full pipeline shortcut:
 
 ```python
 full_result = intelliaide.run(
@@ -291,7 +327,11 @@ full_result = intelliaide.run(
 
 ---
 
+
+
 ## 4. Usage Examples (with Real Output)
+
+
 
 ### 4.1 Quick Verification — Import and Version Check
 
@@ -314,16 +354,20 @@ True
 "claude-sonnet-4@20250514"
 ```
 
+
+
 ### 4.2 ML Compression — Real Terminal Output
 
 This is the **offline ML stage** (no LLM needed). Using the bundled test fixture with pods in `ImagePullBackOff` state:
 
 **Input files:**
+
 - 5 pod YAML manifests (3 failing, 2 healthy)
 - 5 event YAML manifests
 - 3 container log files
 
 **Command:**
+
 ```bash
 $ cd Version_V1
 $ pip install -e .
@@ -440,6 +484,8 @@ Processing: test-pod-2-main.log (5 lines, 5 templates, 1.4 ms)
   2026-09-10T10:00:10Z  [test-pod-10-main.log]  WARN Retrying in 10s
 ```
 
+
+
 ### 4.3 Programmatic Integration — How Pen Drive Would Use It
 
 ```python
@@ -477,6 +523,8 @@ for event in events[:5]:
     print(f"{event['timestamp']}  [{event['source']}]  {event['description'][:80]}")
 ```
 
+
+
 ### 4.4 COE chronology only (offline JSON + HTML)
 
 ```python
@@ -491,6 +539,8 @@ print(result["output_path"])       # .../coe/chronology_chains.json
 print(result["html_output_path"])  # .../coe/chronology_report.html
 # Open html_output_path in a browser (offline report)
 ```
+
+
 
 ### 4.5 Full Pipeline with LLM (Requires API Key)
 
@@ -511,7 +561,11 @@ result = intelliaide.run(
 
 ---
 
+
+
 ## 5. Configuration
+
+
 
 ### 5.1 Configuration File (config.json)
 
@@ -535,6 +589,8 @@ A template is bundled inside the wheel at `intelliaide/resources/config/config.j
 }
 ```
 
+
+
 ### 5.2 Loading Configuration
 
 ```python
@@ -556,21 +612,29 @@ config = intelliaide.IntelliAideConfig.from_dict({
 config = intelliaide.IntelliAideConfig.from_defaults()
 ```
 
+
+
 ### 5.3 Key Settings
 
-| Setting | Default | Description |
-|---|---|---|
-| `quiet` | `false` | Suppress verbose ML output |
-| `claude.api_key` | `""` | LLM API key (only needed for LLM stages) |
-| `claude.api_url` | `"https://api.anthropic.com"` | LLM API endpoint |
-| `claude.model_id` | `"claude-sonnet-4@20250514"` | Claude model to use |
-| `claude.max_tokens` | `16384` | Maximum tokens for LLM response |
-| `claude.custom_gateway` | `false` | Set `true` for Vertex AI or internal gateways |
-| `claude.project_id` | `""` | GCP project ID (Vertex AI only) |
+
+| Setting                 | Default                       | Description                                   |
+| ----------------------- | ----------------------------- | --------------------------------------------- |
+| `quiet`                 | `false`                       | Suppress verbose ML output                    |
+| `claude.api_key`        | `""`                          | LLM API key (only needed for LLM stages)      |
+| `claude.api_url`        | `"https://api.anthropic.com"` | LLM API endpoint                              |
+| `claude.model_id`       | `"claude-sonnet-4@20250514"`  | Claude model to use                           |
+| `claude.max_tokens`     | `16384`                       | Maximum tokens for LLM response               |
+| `claude.custom_gateway` | `false`                       | Set `true` for Vertex AI or internal gateways |
+| `claude.project_id`     | `""`                          | GCP project ID (Vertex AI only)               |
+
+
+
 
 ### 5.4 LLM Provider Setup
 
 > **For offline ML only** (`ml_compression` + `chain_of_events`): **No LLM config needed.** Just use `IntelliAideConfig.from_defaults()`.
+
+
 
 #### Vertex AI (Red Hat internal)
 
@@ -592,6 +656,8 @@ export GCP_PROJECT_ID="your-gcp-project-id"
 }
 ```
 
+
+
 #### Anthropic Direct API
 
 ```bash
@@ -610,17 +676,25 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 
 ---
 
+
+
 ## 6. Troubleshooting
+
+
 
 ### Common Issues
 
-| Issue | Solution |
-|---|---|
-| `ModuleNotFoundError: No module named 'intelliaide'` | Run `pip install intelliaide-0.1.0-py3-none-any.whl` |
-| `ModuleNotFoundError: No module named 'drain3'` | Reinstall the wheel — `drain3` is a core dependency |
-| `FileNotFoundError: Config file not found` | Use `IntelliAideConfig.from_dict({...})` instead of `from_file()` |
-| `RuntimeError: No Anthropic API key found` | Only needed for LLM stages. For ML-only use, this error won't occur. |
-| `google.auth.exceptions.DefaultCredentialsError` | Run `gcloud auth application-default login` (Vertex AI only) |
+
+| Issue                                                | Solution                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------- |
+| `ModuleNotFoundError: No module named 'intelliaide'` | Run `pip install intelliaide-0.1.0-py3-none-any.whl`                 |
+| `ModuleNotFoundError: No module named 'drain3'`      | Reinstall the wheel — `drain3` is a core dependency                  |
+| `FileNotFoundError: Config file not found`           | Use `IntelliAideConfig.from_dict({...})` instead of `from_file()`    |
+| `RuntimeError: No Anthropic API key found`           | Only needed for LLM stages. For ML-only use, this error won't occur. |
+| `google.auth.exceptions.DefaultCredentialsError`     | Run `gcloud auth application-default login` (Vertex AI only)         |
+
+
+
 
 ### Quick Smoke Test
 
