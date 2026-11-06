@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: must-gather
-  labels:
-    app.kubernetes.io/part-of: must-gather-analysis

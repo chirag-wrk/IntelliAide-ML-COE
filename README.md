@@ -1,238 +1,65 @@
-### Functional Documentation ###
-https://gitlab.cee.redhat.com/intelliaide-debug/intelliaide-intermediate-deliverables/-/blob/GCP_Version/Version_V1/AGENTIC_FRAMEWORK_DOCUMENTATION.md?ref_type=heads
+# IntelliAide
 
-### Python library (offline ML, COE, LLM RCA)
+AI-powered Root Cause Analysis for OpenShift must-gather data.
 
-Install and call pipeline functions from **`Version_V1/`**:
+**Full Python API reference:** [INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](docs/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md) (signatures, LLM vs offline, examples).
+
+## Installation
 
 ```bash
-cd Version_V1
 pip install -e .
-python -c "import intelliaide; print(intelliaide.__version__)"
 ```
 
-- **Integration guide (all public APIs):** [Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](Version_V1/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md)
-- **Quick API table:** [Version_V1/README.md](Version_V1/README.md)
-- **COE JSON + HTML:** `intelliaide.build_coe_chronology(session, must_gather_path)` → `chronology_chains.json` and `chronology_report.html`
-
-The sections below describe the **OpenShift-deployed FastAPI + React UI**, not the Python library alone.
-
-### GCP_ChatUI — Must-Gather Analysis UI (Vertex AI Claude) + OpenShift Manifests
-
-This repo contains:
-
-- **API** (`Version_V1/`): a FastAPI service that runs the must-gather analysis / RCA workflow.
-- **UI** (`Frontend/`): a React (Vite) dashboard served by nginx, which **reverse-proxies** `/api/*` to the API Service.
-- **Manifests** (`k8s/`): OpenShift-ready Kubernetes YAML (Namespace, ConfigMap, Deployments, Services, Routes).
-
-The LLM calls have been updated to use **Claude via GCP Vertex AI** (token auth via Application Default Credentials).
-
----
-
-### Architecture (production)
-
-- **Browser → Frontend Route**: `https://<frontend-route-host>/`
-- **Frontend nginx → API Service**: `/api/*` → `http://must-gather-api:8000/*` (in-cluster)
-- **API reads must-gather data** from a path you pass in the request as `must_gather_root_folder`
-  - In the provided Deployment, a writable directory is mounted at **`/data/must-gather`** for test data.
-
----
-
-### Prerequisites
-
-- **OpenShift** cluster (uses `Route`; for vanilla Kubernetes, you’ll need an Ingress or `oc/kubectl port-forward`)
-- `oc` CLI (or `kubectl` for non-Route resources)
-- A container registry accessible by your cluster (images in manifests currently reference `quay.io/...`)
-- A GCP identity with Vertex AI permissions for the configured project/model
-
----
-
-### Build & push images (if you are not using prebuilt images)
-
-API image:
+With optional extras:
 
 ```bash
-podman build -t quay.io/rh-ee-cdate/must-gather-api:latest Version_V1
-podman push quay.io/rh-ee-cdate/must-gather-api:latest
+pip install intelliaide[export]   # PDF/Word/DAG export
+pip install intelliaide[api]      # FastAPI server
+pip install intelliaide[all]      # Everything
 ```
 
-Frontend image:
+## Quick Start
 
-```bash
-podman build -t quay.io/rh-ee-cdate/must-gather-frontend:latest Frontend
-podman push quay.io/rh-ee-cdate/must-gather-frontend:latest
+```python
+import intelliaide
+
+session = intelliaide.AnalysisSession(workspace="/tmp/analysis-001")
+config = intelliaide.IntelliAideConfig.from_file("config.json")
+
+# Full pipeline (LLM)
+result = intelliaide.run(session, user_query="Pod CrashLoopBackOff in namespace X",
+                         must_gather_root="/path/to/must-gather", config=config)
+
+# Or call stages independently
+files = intelliaide.select_files(session, query="...", must_gather_root="...", config=config)
+analysis = intelliaide.ml_compression(session, files=["file1.yaml"], config=config)
+events = intelliaide.chain_of_events(yaml_payload=analysis, log_entries=[])
+rca = intelliaide.perform_rca(session, analysis=analysis, config=config, query="...")
+
+# COE chronology (offline) — always JSON + HTML
+coe = intelliaide.build_coe_chronology(session, "/path/to/must-gather-or-events.yaml")
+# coe["output_path"], coe["html_output_path"]
 ```
 
-If you use a different registry/image tag, update:
-- `k8s/api-deployment.yaml`
-- `k8s/frontend-deployment.yaml`
+## Public API (`intelliaide.__all__`)
 
----
+| Symbol | LLM? | Description |
+|--------|------|-------------|
+| `AnalysisSession` | — | Per-run workspace and results directory |
+| `IntelliAideConfig` | — | Config from file, dict, or defaults |
+| `select_files` | Yes | LLM-driven file selection |
+| `ml_compression` | No | ML compression / classification (`analyze_data` alias) |
+| `chain_of_events` | No | Time-ordered timeline from ML output |
+| `build_coe_chronology` | No | Full JSON; optional RA Pod JSON + HTML (flags default on) |
+| `export_coe_chronology_html` | No | Regenerate HTML from COE JSON |
+| `perform_rca` | Yes | LLM root cause analysis |
+| `generate_causal_dag` | Yes | Causal DAG from RCA |
+| `run` | Yes | Full RCA pipeline |
+| `continue_with_feedback` | Yes | Deeper analysis from user feedback |
+| `check_llm_availability` | — | LLM health check |
+| `validate_token_budget` | — | Token budget pre-flight |
+| `HydraClient` | — | Red Hat Hydra API client |
+| `HydraAPIError` | — | Hydra error type |
+| `download_must_gather_from_case` | — | Download must-gather from case number |
 
-### Configure GCP credentials (ADC) for Vertex AI Claude
-
-The API Deployment expects the credentials file at:
-
-- `GOOGLE_APPLICATION_CREDENTIALS=/secrets/gcloud/application_default_credentials.json`
-
-Create the Kubernetes Secret from your local ADC file (recommended):
-
-```bash
-gcloud auth application-default login
-
-oc create secret generic gcloud-adc-secret \
-  --namespace=must-gather \
-  --from-file=application_default_credentials.json=$HOME/.config/gcloud/application_default_credentials.json
-```
-
-If the Secret already exists and you want an idempotent “apply”:
-
-```bash
-gcloud auth application-default login
-
-oc create secret generic gcloud-adc-secret \
-  --namespace=must-gather \
-  --from-file=application_default_credentials.json=$HOME/.config/gcloud/application_default_credentials.json \
-  --dry-run=client -o yaml | oc apply -f -
-```
-
-Notes:
-- `k8s/secret.yaml` is intentionally ignored by git. A safe committed template exists at `k8s/secret.template.yaml`.
-- The API code uses `google-auth` (preferred) or `gcloud auth print-access-token` (fallback) to mint a token for Vertex.
-
----
-
-### Deploy to OpenShift (apply manifests)
-
-Create the namespace, then the ADC Secret, then apply the app manifests:
-
-```bash
-oc apply -f k8s/namespace.yaml
-
-oc create secret generic gcloud-adc-secret \
-  --namespace=must-gather \
-  --from-file=application_default_credentials.json=$HOME/.config/gcloud/application_default_credentials.json \
-  --dry-run=client -o yaml | oc apply -f -
-
-oc apply -f k8s/configmap.yaml
-oc apply -f k8s/api-deployment.yaml
-oc apply -f k8s/frontend-deployment.yaml
-oc apply -f k8s/openshift-routes.yaml
-```
-
-Wait for rollouts:
-
-```bash
-oc rollout status deploy/must-gather-api -n must-gather
-oc rollout status deploy/must-gather-frontend -n must-gather
-```
-
----
-
-### Get the Route URL and open the UI
-
-```bash
-FRONTEND_HOST="$(oc get route must-gather-frontend-route -n must-gather -o jsonpath='{.spec.host}')"
-echo "https://${FRONTEND_HOST}/"
-```
-
-In production, the UI will call the API via the same host at:
-- `https://<frontend-route-host>/api/health`
-- `https://<frontend-route-host>/api/analyze`
-
-That works because nginx in the frontend image proxies `/api/` to the in-cluster Service `must-gather-api`.
-
----
-
-### Load must-gather logs into the API pod (for testing)
-
-The API Deployment includes an `emptyDir` mounted at:
-- `/data/must-gather`
-
-Copy a must-gather folder from your workstation into the running API pod:
-
-```bash
-API_POD="$(oc get pod -n must-gather -l app=must-gather-api -o jsonpath='{.items[0].metadata.name}')"
-
-# Example: copy a local directory named "must-gather.local.12345"
-oc cp ./must-gather.local.12345 "${API_POD}:/data/must-gather/must-gather.local.12345" -n must-gather
-```
-
-Important:
-- `emptyDir` is **ephemeral** (pod restart = data gone). For persistent test data, change the volume to a PVC.
-
----
-
-### Run an analysis (API call)
-
-The API requires `must_gather_root_folder` unless you bake a default into `Version_V1/Config/config.json`.
-
-Using the UI route (recommended, since it already proxies `/api`):
-
-```bash
-FRONTEND_HOST="$(oc get route must-gather-frontend-route -n must-gather -o jsonpath='{.spec.host}')"
-
-curl -sk "https://${FRONTEND_HOST}/api/health"
-
-curl -sk "https://${FRONTEND_HOST}/api/analyze" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "user_query": "Why are nodes reporting NotReady after upgrade?",
-    "must_gather_root_folder": "/data/must-gather/must-gather.local.12345"
-  }'
-```
-
-Poll status (replace `<session_id>` with the returned id):
-
-```bash
-curl -sk "https://${FRONTEND_HOST}/api/status/<session_id>"
-```
-
----
-
-### Vertex AI / Claude settings
-
-Cluster-side settings live in `k8s/configmap.yaml` (example values):
-
-- `ANTHROPIC_VERTEX_PROJECT_ID`
-- `CLOUD_ML_REGION`
-- `ANTHROPIC_MODEL`
-- `VERIFY_SSL`
-
-The API code also ships with defaults in `Version_V1/Config/config.json`:
-- `claude.auth_type`: `gcloud`
-- `claude.endpoint_pattern`: Vertex AI `rawPredict` endpoint
-- `claude.model_id`: `claude-sonnet-4-6`
-
-If you change project/region/model, update `k8s/configmap.yaml` and/or `Version_V1/Config/config.json` and rebuild the API image.
-
----
-
-### Troubleshooting
-
-- Check pods/services/routes:
-
-```bash
-oc get all -n must-gather
-oc get route -n must-gather
-```
-
-- API logs:
-
-```bash
-oc logs -n must-gather deploy/must-gather-api
-```
-
-- Frontend logs (nginx):
-
-```bash
-oc logs -n must-gather deploy/must-gather-frontend
-```
-
-- Validate the in-cluster reverse proxy from the frontend pod:
-
-```bash
-FRONTEND_POD="$(oc get pod -n must-gather -l app=must-gather-frontend -o jsonpath='{.items[0].metadata.name}')"
-oc rsh -n must-gather "${FRONTEND_POD}" sh -lc 'wget -qO- http://must-gather-api:8000/health && echo'
-```
-
+Parameter details and copy-paste examples: **§3–§4** in [INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](docs/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md).
