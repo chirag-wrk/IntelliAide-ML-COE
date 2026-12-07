@@ -51,6 +51,16 @@ def run(clusters: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
 
         sample = events[0].get("text", "") or events[0].get("masked_text", "")
 
+        # Provenance for cluster-state derived rows. "approximate" marks a
+        # value inferred from a point-in-time snapshot rather than an
+        # observed transition; reports must not present the two alike.
+        synthetic = any(ev.get("_synthetic") for ev in events)
+        confidences = {
+            ev.get("_synthetic_confidence")
+            for ev in events
+            if ev.get("_synthetic_confidence")
+        }
+
         merged.append({
             "cluster_key": cluster.get("cluster_key", ""),
             "entity_key": cluster.get("entity_key", ""),
@@ -62,6 +72,11 @@ def run(clusters: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
             "last_seen": last_seen,
             "sample_message": sample,
             "event_count": len(events),
+            "synthetic": synthetic,
+            "confidence": (
+                "approximate" if "approximate" in confidences
+                else ("explicit" if confidences else "")
+            ),
         })
 
     return merged

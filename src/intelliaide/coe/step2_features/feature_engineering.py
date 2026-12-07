@@ -6,11 +6,15 @@ For each event dict from Step 1, add:
   - display_name:  Kind/name for UI
   - object_ref:    normalized involvedObject struct
   - text / masked_text / log_count / duration_sec / timestamps metadata
+
+Cluster-scoped kinds (Node, ClusterVersion, ClusterOperator,
+MachineConfigPool) get extra identity repair -- see
+``_canonicalise_cluster_scoped``.
 """
 
 import re
 from collections import defaultdict
-from typing import List, Dict, Any
+from typing import Any, Dict, List, Optional, Tuple
 
 from intelliaide.coe.step2_features.timestamps import enrich_timestamp_fields, parse_ts_utc_naive
 from intelliaide.coe.step2_features.masking import mask_with_registry
@@ -26,6 +30,70 @@ _IP_RE = re.compile(
 _NUMERIC_ID_RE = re.compile(
     r"\b[0-9a-fA-F]{6,}\b"
 )
+
+# Kinds that exist outside any namespace. Events referencing them are
+# recorded in whichever namespace the reporting controller lives in, which
+# would otherwise split one object across several entity keys.
+DEFAULT_CLUSTER_SCOPED_KINDS = (
+    "Node",
+    "ClusterVersion",
+    "ClusterOperator",
+    "MachineConfigPool",
+)
+
+# Canonical namespace segment for cluster-scoped entity keys. Replaces the
+# reporting namespace so every reference to one object agrees.
+CLUSTER_SCOPE_LABEL = "cluster"
+
+_UID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _cluster_scoped_kinds(cfg: dict) -> frozenset:
+    """Resolve which kinds receive cluster-scoped identity treatment."""
+    configured = cfg.get("step2_features", {}).get("cluster_scoped_kinds")
+    if configured is None:
+        return frozenset(DEFAULT_CLUSTER_SCOPED_KINDS)
+    return frozenset(configured)
+
+
+def _canonicalise_cluster_scoped(
+    object_ref: dict,
+    uid_index: Optional[Dict[Tuple[str, str], str]],
+) -> dict:
+    """Repair namespace and UID for one cluster-scoped object reference.
+
+    Two defects in collected events fragment a single object:
+
+    1. Namespace drift -- the object has no namespace, so the event's own
+       namespace leaks into the key and the same object appears several
+       times (once per reporting controller).
+
+    2. Unusable UID -- some controllers set ``involvedObject.uid`` to the
+       object *name*, others leave it empty. Both break UID-based
+       identity, and an empty UID additionally triggers the ``#novuid``
+       disambiguator, which splits every event into its own entity.
+
+    The cluster-scoped resource files are authoritative for the real UID,
+    so ``uid_index`` (from Step 1's cluster-state parser) repairs the
+    reference when available. Mutates and returns ``object_ref``.
+    """
+    object_ref["namespace"] = CLUSTER_SCOPE_LABEL
+
+    name = object_ref.get("name") or ""
+    uid = object_ref.get("uid") or ""
+    if _UID_RE.match(uid) and uid != name:
+        return object_ref
+
+    resolved = ""
+    if uid_index:
+        resolved = uid_index.get((object_ref.get("kind") or "", name), "")
+    # No authoritative UID: drop the bogus value so the name-based key is
+    # used rather than keying on a UID that is really a name.
+    object_ref["uid"] = resolved
+    return object_ref
 
 
 def _build_object_ref(event: dict) -> dict:
@@ -103,6 +171,12 @@ def _disambiguate_novuid_keys(enriched: List[Dict[str, Any]]) -> None:
     for ev in enriched:
         if "#novuid" not in ev.get("entity_key", ""):
             continue
+        # Cluster-scoped objects are singletons identified by name, so a
+        # repeated novuid key is the same object, not a collision. Splitting
+        # them per event would scatter one object's chain across many
+        # single-step entities.
+        if ev.get("_cluster_scoped"):
+            continue
         key = (
             ev.get("_collection_id", ""),
             ev.get("entity_key", ""),
@@ -121,13 +195,28 @@ def _disambiguate_novuid_keys(enriched: List[Dict[str, Any]]) -> None:
 
 
 def run(events: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
-    """Enrich events with derived features."""
+    """Enrich events with derived features.
+
+    Config (``step2_features``):
+        cluster_scoped_kinds (list): kinds treated as cluster-scoped for
+            identity purposes. Defaults to Node, ClusterVersion,
+            ClusterOperator, MachineConfigPool.
+
+    ``cfg["_cluster_state_uid_index"]``, populated by Step 1's
+    cluster-state parser, supplies authoritative UIDs for those kinds.
+    """
     cfg_features = cfg.get("step2_features", {})
+    cluster_kinds = _cluster_scoped_kinds(cfg)
+    uid_index = cfg.get("_cluster_state_uid_index") or {}
 
     enriched = []
     for ev in events:
         ev = dict(ev)
         object_ref = _build_object_ref(ev)
+        if object_ref.get("kind") in cluster_kinds:
+            object_ref = _canonicalise_cluster_scoped(object_ref, uid_index)
+            ev["_cluster_scoped"] = True
+            ev["namespace"] = ""
         ev["object_ref"] = object_ref
         ev["display_name"] = _build_display_name(object_ref)
         ev["entity_key"] = _apply_cluster_prefix(_base_entity_key(object_ref), cfg)

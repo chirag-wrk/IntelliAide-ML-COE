@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import intelliaide
+from intelliaide.coe.step7_combine.entity_keys import kind_from_entity_key
 from intelliaide.session import AnalysisSession
 
 
@@ -46,8 +47,10 @@ def test_build_coe_chronology_sample_events(session, fixtures_coe_dir):
 
     ra_on_disk = json.loads(Path(result["ra_pods_output_path"]).read_text(encoding="utf-8"))
     assert ra_on_disk == result["ra_pods_data"]
+    # Step 2 emits namespaced keys ("default/Pod/name#novuid"), so the slice
+    # is checked on the parsed Kind segment rather than a "Pod/" prefix.
     for key in ra_on_disk.get("requires_attention", {}):
-        assert key.startswith("Pod/")
+        assert kind_from_entity_key(key) == "Pod"
 
 
 def test_build_coe_chronology_export_flags_off(session, fixtures_coe_dir):

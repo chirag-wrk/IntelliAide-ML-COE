@@ -32,10 +32,11 @@ def parse_entity_key(entity_key: str) -> Optional[ParsedEntityKey]:
     uid = ""
     if "#uid=" in body:
         base, _, uid = body.partition("#uid=")
-    elif body.endswith("#novuid"):
-        base = body[: -len("#novuid")]
     else:
-        base = body
+        # Any other disambiguator -- "#novuid" or the "#ev=<event uid>"
+        # suffix step 2 appends on novuid collisions -- carries no UID and
+        # is not part of the name, so it is stripped wholesale.
+        base = body.split("#", 1)[0]
 
     parts = [p for p in base.split("/") if p != ""]
     if len(parts) == 2 and parts[0] == "Pod":
@@ -60,9 +61,31 @@ def parse_entity_key(entity_key: str) -> Optional[ParsedEntityKey]:
     return None
 
 
+def kind_from_entity_key(entity_key: str) -> str:
+    """Return the Kind segment of an entity_key, or "" when unparseable.
+
+    Step 2 emits ``{namespace}/{kind}/{name}`` with an optional
+    ``{cluster_id}|`` prefix and a ``#uid=`` / ``#novuid`` / ``#ev=``
+    suffix; legacy keys use the shorter ``Kind/name`` form. This is
+    deliberately more permissive than :func:`parse_entity_key`: it strips
+    *any* ``#`` suffix (including ``#ev=``, which step 2 appends on
+    novuid collisions) and accepts a two-segment key of any Kind, so
+    callers filtering by Kind never silently match nothing.
+    """
+    if not entity_key or not isinstance(entity_key, str):
+        return ""
+    body = entity_key.split("|", 1)[-1]
+    base = body.split("#", 1)[0]
+    parts = [p for p in base.split("/") if p]
+    if len(parts) >= 3:
+        return parts[1]
+    if len(parts) == 2:
+        return parts[0]
+    return ""
+
+
 def is_pod_entity_key(entity_key: str) -> bool:
-    parsed = parse_entity_key(entity_key)
-    return parsed is not None and parsed.kind == "Pod"
+    return kind_from_entity_key(entity_key) == "Pod"
 
 
 def pod_name_from_entity_key(entity_key: str) -> Optional[str]:
