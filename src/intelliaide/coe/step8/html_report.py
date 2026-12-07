@@ -166,6 +166,14 @@ def validate_coe_document(document: dict, source: str) -> list[str]:
                         raise CoeReportError(
                             f"{where}.{field} must be a string or null"
                         )
+                if (
+                    "hard_failure" in step
+                    and step["hard_failure"] is not None
+                    and not isinstance(step["hard_failure"], bool)
+                ):
+                    raise CoeReportError(
+                        f"{where}.hard_failure must be a boolean or null"
+                    )
                 if "total_count" in step:
                     count = step["total_count"]
                     if (
@@ -386,7 +394,7 @@ def select_samples(groups: list[dict], count: int, tier: str) -> list[dict]:
             bool(record.get("chain"))
             and not record.get("suppressed_warning_reasons")
             and not any(
-                step.get("event_type") == "Warning"
+                step.get("event_type") == "Warning" or step.get("hard_failure")
                 for step in record.get("chain", [])
             )
         )
@@ -507,6 +515,11 @@ def render_pod(group: dict, tier: str, detailed: bool = False) -> str:
                 f"Event count: {count if count is not None else 'not supplied'}"
             )
             style = "step warn" if step.get("event_type") == "Warning" else "step"
+            # A hard-failure reason is a failure even when Kubernetes
+            # reported it with type Normal (e.g. image-pull BackOff).
+            if step.get("hard_failure"):
+                style = "step warn"
+                tip += "; hard-failure reason"
             # Derived rows are marked so a value inferred from a snapshot
             # is never read as an observed transition.
             if step.get("synthetic"):
@@ -716,6 +729,9 @@ def render_report(
         "<li><strong>RA:</strong> requires attention according to the supplied rules.</li>"
         "<li><strong>Investigate / Normal:</strong> per supplied COE severity policy.</li>"
         "<li><strong>Order:</strong> chips preserve the exported sequence.</li>"
+        "<li><strong>Red chips:</strong> Warning-type events or reasons marked "
+        "hard failure — some, like image-pull back-offs, are recorded by "
+        "Kubernetes with event type Normal.</li>"
         "<li><strong>Steps marked ~:</strong> derived from cluster-scoped "
         "resource state rather than recorded events.</li>"
         "</ul></section>"

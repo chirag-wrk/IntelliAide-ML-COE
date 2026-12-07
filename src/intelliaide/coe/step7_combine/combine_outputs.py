@@ -19,6 +19,16 @@ Severity tiers (based on K8s event type=Warning + reason):
   normal             — zero Warning-type events, OR chain ends with a positive
                        Normal step (happy ending) suppressing warnings
 
+Kubernetes reports some hard failures with event type Normal: the kubelet
+uses reason BackOff for both image-pull back-off (type Normal, message
+"Back-off pulling image ...") and container-restart back-off (type
+Warning, message "Back-off restarting failed container ...").
+Classification therefore counts a step toward actionable warnings when
+its event type is Warning OR its reason is a hard-failure reason, and
+every exported step whose reason is a hard-failure reason carries
+``hard_failure: True`` so consumers can render or count it as a failure
+while ``event_type`` stays exactly as Kubernetes reported it.
+
 Input:  Dict from step6 (entity_key → chain data), cfg
 Output: dict with output path + summary stats
 """
@@ -152,25 +162,34 @@ def _extract_event_type(cluster_key: str) -> str:
     return "Normal"
 
 
-def _clean_step(step: dict) -> dict:
-    """Clean a single chain step: strip cluster_key, add event_type."""
+def _clean_step(step: dict, hard_failure: frozenset) -> dict:
+    """Clean a single chain step: strip cluster_key, add event_type.
+
+    ``event_type`` keeps the Kubernetes-reported type verbatim (only the
+    internal cluster_key encoding is decoded).  Steps whose reason is a
+    hard-failure reason additionally carry ``hard_failure: True`` so
+    consumers can show them as failures even when the type is Normal
+    (e.g. image-pull BackOff); the key is omitted otherwise.
+    """
     cluster_key = step.get("cluster_key", "")
     cleaned = {k: v for k, v in step.items() if k not in _STEP_INTERNAL_KEYS}
     if cluster_key:
         cleaned["event_type"] = _extract_event_type(cluster_key)
     elif "event_type" not in cleaned:
         cleaned["event_type"] = "Normal"
+    if _reason_in(cleaned.get("reason", ""), hard_failure):
+        cleaned["hard_failure"] = True
     return cleaned
 
 
-def _clean_entity(data: dict) -> dict:
+def _clean_entity(data: dict, hard_failure: frozenset) -> dict:
     """Clean entity-level output: strip internal metrics, clean chain steps."""
     if not isinstance(data, dict) or "chain" not in data:
         return data
 
     cleaned = {k: v for k, v in data.items()
                if k not in _ENTITY_INTERNAL_KEYS and k != "chain"}
-    cleaned["chain"] = [_clean_step(s) for s in data["chain"]]
+    cleaned["chain"] = [_clean_step(s, hard_failure) for s in data["chain"]]
     return cleaned
 
 
@@ -258,6 +277,20 @@ def _step_event_type(step: dict) -> str:
     return event_type
 
 
+def _counts_as_warning(step: dict, rules: dict) -> bool:
+    """True when a chain step counts toward actionable warnings.
+
+    Warning-type steps always count.  So do steps whose reason is a
+    hard-failure reason, whatever the type: Kubernetes reports some hard
+    failures with type Normal (the kubelet emits image-pull BackOff as
+    Normal, container-restart BackOff as Warning), so the reason must be
+    allowed to speak for itself.
+    """
+    if _step_event_type(step) == "Warning":
+        return True
+    return _reason_in(step.get("reason", ""), rules["hard_failure"])
+
+
 def _warning_recovered_before_next(
     chain: List[dict],
     warn_index: int,
@@ -275,7 +308,7 @@ def _warning_recovered_before_next(
     accepted = specific if specific is not None else rules["happy_ending_reasons"]
 
     for j in range(warn_index + 1, len(chain)):
-        if _step_event_type(chain[j]) == "Warning":
+        if _counts_as_warning(chain[j], rules):
             return False
         if _reason_in(chain[j].get("reason", ""), accepted):
             return True
@@ -289,13 +322,14 @@ def _collect_actionable_warnings(
 ) -> Tuple[List[str], List[str]]:
     """Return (actionable_warning_reasons, suppressed_warning_reasons).
 
-    Walks the chain step-by-step.  A Warning is suppressed when:
+    Walks the chain step-by-step.  A warning candidate — a Warning-type
+    step or a hard-failure reason (any type) — is suppressed when:
       * its reason is in ``investigate_exclude``, or
       * the nearest preceding *non-suppressed* step is a lifecycle-terminal
         reason (e.g. Killing) and this warning is in
         ``ignore_after_terminal`` (teardown probe noise), or
-      * a happy-ending Normal step appears before the next Warning
-        (per-warning recovery).  Hard-failure recovery requires
+      * a happy-ending Normal step appears before the next warning
+        candidate (per-warning recovery).  Hard-failure recovery requires
         ``suppress_recovered_hard`` to be True.
 
     The "nearest non-suppressed" look-back handles consecutive warnings
@@ -307,7 +341,7 @@ def _collect_actionable_warnings(
     suppressed_indices: set = set()
 
     for i, step in enumerate(chain):
-        if _step_event_type(step) != "Warning":
+        if not _counts_as_warning(step, rules):
             continue
 
         reason = step.get("reason", "")
@@ -510,10 +544,14 @@ def _last_terminal_warning_timestamp(
     chain: List[dict],
     terminal_reasons: frozenset,
 ) -> Optional[datetime]:
+    """Latest timestamp of a terminal-reason step, whatever its event type.
+
+    Terminal reasons (supersede_terminal_reasons) are failure reasons, and
+    Kubernetes reports some of them with type Normal (image-pull BackOff),
+    so eligibility is decided on the reason alone.
+    """
     last_ts: Optional[datetime] = None
     for step in chain:
-        if _step_event_type(step) != "Warning":
-            continue
         if step.get("reason", "") not in terminal_reasons:
             continue
         ts = _step_timestamp(step)
@@ -762,6 +800,11 @@ def categorise_chains(
             sibling supersession (default: FailedScheduling, FailedMount, BackOff,
             StaticPodInstallerFailed).
 
+    Every exported chain step whose reason is in ``hard_failure_reasons``
+    carries ``hard_failure: True``; ``event_type`` keeps the type reported
+    by Kubernetes (some hard failures, e.g. image-pull BackOff, arrive as
+    Normal).
+
     Returns:
         {
           "metadata": { ... },
@@ -790,7 +833,7 @@ def categorise_chains(
     }
 
     for ek, data in chains.items():
-        cleaned = _clean_entity(data)
+        cleaned = _clean_entity(data, severity_rules["hard_failure"])
         tier, warning_reasons, suppressed = _classify_entity(cleaned, cfg7)
         cleaned["severity"] = tier
         if warning_reasons:
@@ -874,6 +917,7 @@ def _flatten_for_csv(categorised: dict) -> List[dict]:
                     "step_index": i,
                     "reason": step.get("reason", ""),
                     "event_type": step.get("event_type", ""),
+                    "hard_failure": step.get("hard_failure", False),
                     "first_seen": step.get("first_seen", ""),
                     "last_seen": step.get("last_seen", ""),
                     "total_count": step.get("total_count", 0),
