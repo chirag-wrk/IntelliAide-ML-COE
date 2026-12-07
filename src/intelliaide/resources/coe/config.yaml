@@ -8,6 +8,16 @@ pipeline:
   # collection_id: "must-gather-20250101"   # optional; else derived from path
   # cluster_id: "prod-cluster-1"            # optional prefix on entity_key
 
+# Cluster-scoped resource files (Step 0 fetch -> Step 1 cluster-state parse).
+# Adds node and cluster level entries alongside the namespaced events:
+#   cluster-scoped-resources/core/nodes/*.yaml
+#   cluster-scoped-resources/config.openshift.io/clusterversions.yaml
+#   cluster-scoped-resources/config.openshift.io/clusteroperators.yaml
+#   cluster-scoped-resources/machineconfiguration.openshift.io/machineconfigpools/*.yaml
+cluster_state:
+  enabled: true
+  # archive_root: ""   # optional; else derived from event source paths
+
 step1_parse:
   dedup_mode: none                        # none | per_collection_event_uid
   extract_fields:
@@ -30,11 +40,23 @@ step2_features:
   mask_ips: true
   mask_numeric_ids: true
 
+  # Kinds with no namespace of their own. Their entity_key uses a fixed
+  # "cluster" scope and an authoritative UID, so events reported from
+  # different namespaces resolve to one entity instead of several.
+  cluster_scoped_kinds:
+    - Node
+    - ClusterVersion
+    - ClusterOperator
+    - MachineConfigPool
+
 step3_entity:
   group_by_kinds:
     - Pod
     - Node
     - PersistentVolumeClaim
+    - ClusterVersion
+    - ClusterOperator
+    - MachineConfigPool
   # workload_name_patterns:                 # regex; default strips -kf-N / -N suffix
   #   - "-kf-\\d+$"
     # OpenShift kinds -- uncomment as needed:
@@ -46,7 +68,7 @@ step3_entity:
     # - DeploymentConfig
 
 step4_cluster:
-  method: "hybrid"          # library API runs hybrid only (drain3 config used internally)
+  method: "hybrid"          # drain3 | hdbscan | hybrid (library default: hybrid)
   drain3:
     sim_th: 0.3
     depth: 4
@@ -54,16 +76,19 @@ step4_cluster:
   hdbscan:
     min_cluster_size: 5
     tfidf_max_features: 500
-    # unused by library pipeline (hybrid uses drain3 path only)
+    # "hdbscan" needs the optional extra: pip install 'intelliaide[hdbscan]'
 
 step5_merge:
   # no user-facing options needed for POC
 
 step6_chains:
-  method: "markov"          # library API runs markov only
+  method: "markov"          # markov | sequence_mining (library default: markov)
   markov:
     smoothing: 0.01
-  # sequence_mining block retained for upstream coe-ml parity; not used by library API
+  sequence_mining:
+    ngram_sizes: [2, 3]       # bigrams + trigrams
+    min_support: 2            # min entities exhibiting an n-gram
+    top_k_ngrams: 20          # keep top-K n-grams for canonical build
 
 step7_combine:
   format: "json"            # json | csv
@@ -107,6 +132,19 @@ step7_combine:
     - FailedGetScale
     - FailedComputeMetrics
     - StaticPodInstallerFailed
+    # Node and cluster level faults
+    - ClusterOperatorDegraded
+    - ClusterOperatorUnavailable
+    - ClusterVersionFailing
+    - MachineConfigPoolDegraded
+    - NodeNotReadyTransition
+    - NodeMemoryPressure
+    - NodeDiskPressure
+    - NodePIDPressure
+    - NodeNetworkUnavailable
+    # Upgrade reasons carry a version suffix; the stem is matched.
+    - ClusterUpgradePartial
+    - ClusterNotUpgradeable
 
   # Teardown noise: suppress Warning events that follow a terminal lifecycle step
   lifecycle_terminal_reasons:
@@ -119,6 +157,10 @@ step7_combine:
     - Drain
     - Cordon
     - ShutdownInitiated
+    # A restart makes the node briefly unreachable; warnings that follow
+    # are expected teardown noise rather than independent faults.
+    - Reboot
+    - OSUpdateStarted
 
   warnings_ignore_after_terminal:
     - Unhealthy
@@ -151,10 +193,31 @@ step7_combine:
     - ProvisioningSucceeded
     - Starting
     - ConfigDriftMonitorStarted
+    # Node and cluster level recovery
+    - NodeReadyTransition
+    - MachineConfigPoolUpdated
+    - OSUpgradeApplied
+    - ClusterUpgradeCompleted   # version suffix stripped before matching
+
+  # Warnings that report a specific condition still being true in the
+  # snapshot. These clear only on their matching counter-condition, never
+  # on a generic positive step: a node can be Ready while memory pressure
+  # persists, so NodeReadyTransition must not downgrade NodeMemoryPressure.
+  # Set to {} to fall back to the generic happy-ending behaviour.
+  condition_recovery_reasons:
+    NodeMemoryPressure: [NodeHasSufficientMemory]
+    NodeDiskPressure: [NodeHasNoDiskPressure]
+    NodePIDPressure: [NodeHasSufficientPID]
+    NodeNetworkUnavailable: [NodeNetworkAvailable, ConnectivityRestored]
+    NodeCordoned: [Uncordon]
+    ClusterOperatorDegraded: [ClusterOperatorNotDegraded]
+    ClusterOperatorUnavailable: [ClusterOperatorAvailable]
+    ClusterVersionFailing: [ClusterVersionNotFailing]
+    MachineConfigPoolDegraded: [MachineConfigPoolUpdated]
 
 step8_reports:
   export_html: true          # chronology_report.html (summary of full step 7 JSON)
-  export_ra_pods_json: true  # chronology_chains_ra_pods.json (requires_attention Pod/*)
+  export_ra_pods_json: true  # chronology_chains_ra_pods.json (requires_attention Pods)
   html_kind: all             # resource scope in HTML (Pod, Node, PVC, or all)
   html_samples: 2            # investigate/normal sample rows in HTML
   # html_title: null         # default: COE chronology — {session_id}

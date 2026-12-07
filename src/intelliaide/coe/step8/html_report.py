@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import urlsplit
 
+from intelliaide.coe.step7_combine.entity_keys import kind_from_entity_key
+
 CHRONOLOGY_HTML_NAME = "chronology_report.html"
 
 TIERS = ("requires_attention", "investigate", "normal")
@@ -42,6 +44,7 @@ break-inside:avoid}.podhead{display:grid;grid-template-columns:1fr auto;gap:14px
 .normal{color:#14665d}.chain{display:flex;flex-wrap:wrap;gap:5px;align-items:center;
 font-size:12px;margin:10px 0}.step{padding:3px 6px;background:#f1f5f7;
 border-bottom:2px solid #9cb3bc}.warn{background:#fff3ef;border-bottom-color:#bc654f}
+.derived{border-bottom-style:dashed;font-style:italic}
 .arrow{color:#718b97}.evidence{font-size:13px;color:#455f6e;overflow-wrap:anywhere}
 .note{background:#eaf1f4;padding:11px 15px;font-size:13px}.guide li{margin:9px 0}
 code{font:12px Consolas,monospace;overflow-wrap:anywhere}.detail{width:100%;
@@ -310,7 +313,7 @@ def gather(scenarios: list[Scenario], tier: str, kind: str = "all") -> list[dict
     groups: dict[str, dict] = {}
     for scenario in scenarios:
         for key, record in scenario.document.get(tier, {}).items():
-            if kind != "all" and key.split("/", 1)[0] != kind:
+            if kind != "all" and kind_from_entity_key(key) != kind:
                 continue
             ann = annotation(scenario, key, record)
             signature = json.dumps(
@@ -330,6 +333,49 @@ def gather(scenarios: list[Scenario], tier: str, kind: str = "all") -> list[dict
     return sorted(
         groups.values(),
         key=lambda g: (not g["target"], g["key"], ",".join(s.id for s in g["scenarios"])),
+    )
+
+
+# Kinds sourced from cluster-scoped resource files. These are few per
+# archive (one version, a handful of nodes and pools) but describe
+# cluster-wide state, so they are listed in full rather than sampled --
+# otherwise they are lost among thousands of namespaced records.
+CLUSTER_STATE_KINDS = (
+    "Node",
+    "ClusterVersion",
+    "ClusterOperator",
+    "MachineConfigPool",
+)
+
+
+def gather_cluster_state(
+    scenarios: list[Scenario],
+    kind: str = "all",
+) -> list[tuple[str, dict]]:
+    """Collect every cluster-scoped entity across all tiers, in full.
+
+    Returns (tier, group) pairs ordered by kind, then severity, then key,
+    so the timeline reads the same way for any given input.
+    """
+    if kind != "all" and kind not in CLUSTER_STATE_KINDS:
+        return []
+
+    wanted = (kind,) if kind != "all" else CLUSTER_STATE_KINDS
+    collected: list[tuple[str, dict]] = []
+    for tier in TIERS:
+        for group in gather(scenarios, tier):
+            if kind_from_entity_key(group["key"]) in wanted:
+                collected.append((tier, group))
+
+    tier_rank = {name: index for index, name in enumerate(TIERS)}
+    kind_rank = {name: index for index, name in enumerate(CLUSTER_STATE_KINDS)}
+    return sorted(
+        collected,
+        key=lambda item: (
+            kind_rank.get(kind_from_entity_key(item[1]["key"]), len(kind_rank)),
+            tier_rank.get(item[0], len(tier_rank)),
+            item[1]["key"],
+        ),
     )
 
 
@@ -430,6 +476,21 @@ def render_pod(group: dict, tier: str, detailed: bool = False) -> str:
             + "</p>"
         )
     steps = record.get("chain", [])
+    if any(s.get("synthetic") for s in steps):
+        approximate = sum(
+            1 for s in steps if s.get("confidence") == "approximate"
+        )
+        note = (
+            "Steps marked ~ are derived from cluster-scoped resource state "
+            "rather than recorded events."
+        )
+        if approximate:
+            note += (
+                f" {approximate} of them are approximate: those files capture "
+                "current state only, so the timestamp is the most recent "
+                "transition and earlier ones may be absent."
+            )
+        body.append(f'<p class="meta">{esc(note)}</p>')
     if steps:
         body.append('<div class="chain">')
         for index, step in enumerate(steps):
@@ -446,6 +507,21 @@ def render_pod(group: dict, tier: str, detailed: bool = False) -> str:
                 f"Event count: {count if count is not None else 'not supplied'}"
             )
             style = "step warn" if step.get("event_type") == "Warning" else "step"
+            # Derived rows are marked so a value inferred from a snapshot
+            # is never read as an observed transition.
+            if step.get("synthetic"):
+                confidence = step.get("confidence") or "derived"
+                label = "~ " + label
+                style += " derived"
+                tip += (
+                    f"; Source: cluster-scoped resource state "
+                    f"({confidence})"
+                )
+                if confidence == "approximate":
+                    tip += (
+                        "; the collected files hold current state only, so "
+                        "this is the latest transition, not full history"
+                    )
             body.append(f'<span class="{style}" title="{esc(tip)}">{esc(label)}</span>')
         body.append("</div>")
     else:
@@ -539,10 +615,34 @@ def render_report(
         raise CoeReportError("title must be a string")
     notes = string_list(config.get("notes", []), "notes")
     repository = config.get("repository_url")
-    ra = gather(scenarios, "requires_attention", kind)
-    inv = select_samples(gather(scenarios, "investigate", kind), samples, "investigate")
-    normal = select_samples(gather(scenarios, "normal", kind), samples, "normal")
-    unique_keys = {group["key"] for group in ra}
+    cluster_state = gather_cluster_state(scenarios, kind)
+    # Cluster-scoped entities get their own unsampled section, so they are
+    # held out of the tier sections below to avoid listing them twice.
+    cluster_state_keys = {group["key"] for _tier, group in cluster_state}
+
+    def _without_cluster_state(groups: list[dict]) -> list[dict]:
+        return [g for g in groups if g["key"] not in cluster_state_keys]
+
+    ra = _without_cluster_state(gather(scenarios, "requires_attention", kind))
+    inv = select_samples(
+        _without_cluster_state(gather(scenarios, "investigate", kind)),
+        samples,
+        "investigate",
+    )
+    normal = select_samples(
+        _without_cluster_state(gather(scenarios, "normal", kind)),
+        samples,
+        "normal",
+    )
+    cluster_state_ra = sum(
+        1 for tier, _g in cluster_state if tier == "requires_attention"
+    )
+    # RA totals span both sections: RA cluster-scoped entities are rendered
+    # under "Node and cluster state", so counting only `ra` would undercount.
+    unique_keys = {group["key"] for group in ra} | {
+        group["key"] for tier, group in cluster_state
+        if tier == "requires_attention"
+    }
     generated_at = generated_at or datetime.now(timezone.utc).isoformat(
         timespec="seconds"
     )
@@ -558,7 +658,7 @@ def render_report(
         "with samples of investigate and normal. Shared identical records appear once.</p>",
         f'<div class="metrics"><div class="metric"><strong>{len(unique_keys)}</strong>'
         "<span>distinct exported RA entity keys</span></div>",
-        f'<div class="metric"><strong>{len(ra)}</strong>'
+        f'<div class="metric"><strong>{len(ra) + cluster_state_ra}</strong>'
         "<span>RA record variants displayed</span></div>",
         f'<div class="metric"><strong>{len(scenarios)}</strong>'
         "<span>input snapshots</span></div>",
@@ -567,7 +667,13 @@ def render_report(
         meta_block,
         "</header>",
         '<nav class="nav" aria-label="Contents"><a href="#context">Context</a>'
-        '<a href="#read">How to read</a><a href="#ra">Requires attention</a>'
+        '<a href="#read">How to read</a>'
+        + (
+            '<a href="#cluster-state">Node and cluster state</a>'
+            if cluster_state
+            else ""
+        )
+        + '<a href="#ra">Requires attention</a>'
         '<a href="#investigate">Investigate samples</a><a href="#normal">Normal samples</a>'
         '<a href="#sources">Sources and limits</a></nav>',
         '<section id="context" class="context"><h2>What this report shows</h2>',
@@ -610,8 +716,23 @@ def render_report(
         "<li><strong>RA:</strong> requires attention according to the supplied rules.</li>"
         "<li><strong>Investigate / Normal:</strong> per supplied COE severity policy.</li>"
         "<li><strong>Order:</strong> chips preserve the exported sequence.</li>"
+        "<li><strong>Steps marked ~:</strong> derived from cluster-scoped "
+        "resource state rather than recorded events.</li>"
         "</ul></section>"
     )
+    if cluster_state:
+        out.append(
+            '<section id="cluster-state"><h2>Node and cluster state: '
+            "all entries in scope</h2>"
+            '<p class="muted">Every node, version, operator, and pool entity '
+            "is listed here in full rather than sampled. These come from the "
+            "cluster-scoped resource files, which record current state, so a "
+            "step marked approximate is the most recent transition and "
+            "earlier ones may be absent.</p>"
+        )
+        for tier, group in cluster_state:
+            out.append(render_pod(group, tier, detailed=group["target"]))
+        out.append("</section>")
     for tier, groups in (
         ("requires_attention", ra),
         ("investigate", inv),

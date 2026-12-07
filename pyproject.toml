@@ -32,8 +32,16 @@ api = [
 k8s = [
     "kubernetes>=28.1.0",
 ]
+# COE step 4 "hdbscan" branch. The default pipeline runs the "hybrid"
+# branch, which needs only drain3 (a core dependency), so these stay
+# optional; branch_b_hdbscan raises ImportError when selected without them.
+hdbscan = [
+    "scikit-learn>=1.0",
+    "hdbscan>=0.8.29",
+    "numpy>=1.21",
+]
 all = [
-    "intelliaide[export,api,k8s]",
+    "intelliaide[export,api,k8s,hdbscan]",
 ]
 
 [tool.hatch.build.targets.wheel]

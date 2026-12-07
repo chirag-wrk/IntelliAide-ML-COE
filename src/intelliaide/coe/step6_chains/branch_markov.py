@@ -151,14 +151,20 @@ def run(
         chain_steps = []
         for reason, first_seen, ckey in seq:
             rec = deduped_lookup.get(ckey, {})
-            chain_steps.append({
+            step = {
                 "reason": reason,
                 "first_seen": first_seen,
                 "last_seen": rec.get("last_seen", ""),
                 "total_count": rec.get("total_count", 0),
                 "sample_message": rec.get("sample_message", ""),
                 "cluster_key": ckey,
-            })
+            }
+            # Carried only for cluster-state rows, so pod chains keep their
+            # existing shape.
+            if rec.get("synthetic"):
+                step["synthetic"] = True
+                step["confidence"] = rec.get("confidence", "")
+            chain_steps.append(step)
 
         chains[ek] = {
             "chain": chain_steps,

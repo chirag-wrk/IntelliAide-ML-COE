@@ -114,6 +114,28 @@ _STEP_INTERNAL_KEYS = frozenset({
     "cluster_key",
 })
 
+# Cluster-state upgrade reasons embed the version so template mining keeps
+# distinct upgrades apart (e.g. ClusterUpgradeCompleted_4.19.18). Severity
+# rules are configured on the unversioned stem, so strip the suffix before
+# matching. Only a version-looking tail is removed, leaving ordinary
+# underscored reasons untouched.
+_VERSIONED_REASON_RE = re.compile(r"^(?P<stem>[A-Za-z]+)_(?P<version>\d[\w.+-]*)$")
+
+
+def _reason_variants(reason: str) -> Tuple[str, ...]:
+    """Return the reason plus its unversioned stem, when one exists."""
+    if not reason:
+        return ()
+    match = _VERSIONED_REASON_RE.match(reason)
+    if match:
+        return (reason, match.group("stem"))
+    return (reason,)
+
+
+def _reason_in(reason: str, rule_set) -> bool:
+    """True when a reason (or its unversioned stem) is in a rule set."""
+    return any(variant in rule_set for variant in _reason_variants(reason))
+
 
 def _extract_event_type(cluster_key: str) -> str:
     """Extract K8s event type (Warning/Normal) from a cluster_key.
@@ -152,6 +174,41 @@ def _clean_entity(data: dict) -> dict:
     return cleaned
 
 
+# Warnings that describe a *specific* condition still being true in the
+# snapshot. A generic positive step does not clear these: a node can be
+# Ready while memory pressure persists. Each entry maps a warning reason
+# to the only reasons that count as its recovery.
+#
+# Without this, a Node with MemoryPressure=True at 09:00 and Ready=True at
+# 10:00 was classified "normal", because the later Ready transition looked
+# like a happy ending for the pressure warning.
+DEFAULT_CONDITION_RECOVERY_REASONS = {
+    "NodeMemoryPressure": ("NodeHasSufficientMemory",),
+    "NodeDiskPressure": ("NodeHasNoDiskPressure",),
+    "NodePIDPressure": ("NodeHasSufficientPID",),
+    "NodeNetworkUnavailable": ("NodeNetworkAvailable", "ConnectivityRestored"),
+    "NodeCordoned": ("Uncordon",),
+    "ClusterOperatorDegraded": ("ClusterOperatorNotDegraded",),
+    "ClusterOperatorUnavailable": ("ClusterOperatorAvailable",),
+    "ClusterVersionFailing": ("ClusterVersionNotFailing",),
+    "MachineConfigPoolDegraded": ("MachineConfigPoolUpdated",),
+}
+
+
+def _condition_recovery_rules(cfg7: dict) -> dict:
+    """Build the warning -> recovery-reasons map (config overridable)."""
+    configured = cfg7.get("condition_recovery_reasons")
+    source = (
+        configured if configured is not None else DEFAULT_CONDITION_RECOVERY_REASONS
+    )
+    return {
+        warning: frozenset(
+            (recoveries,) if isinstance(recoveries, str) else recoveries
+        )
+        for warning, recoveries in dict(source).items()
+    }
+
+
 def _severity_rules(cfg7: dict) -> dict:
     """Load severity rule sets from config (with defaults)."""
     hard = cfg7.get("hard_failure_reasons")
@@ -175,7 +232,22 @@ def _severity_rules(cfg7: dict) -> dict:
         "happy_ending_reasons": frozenset(
             happy if happy is not None else DEFAULT_HAPPY_ENDING_POSITIVE_REASONS
         ),
+        "condition_recovery": _condition_recovery_rules(cfg7),
     }
+
+
+def _recovery_reasons_for(reason: str, rules: dict) -> Optional[frozenset]:
+    """Return the reasons that clear *reason*, or None if any positive does.
+
+    A return of ``None`` means "not condition-scoped": the generic
+    happy-ending set applies, which is the behaviour for ordinary Pod
+    warnings such as BackOff.
+    """
+    recovery = rules.get("condition_recovery") or {}
+    for variant in _reason_variants(reason):
+        if variant in recovery:
+            return recovery[variant]
+    return None
 
 
 def _step_event_type(step: dict) -> str:
@@ -191,11 +263,21 @@ def _warning_recovered_before_next(
     warn_index: int,
     rules: dict,
 ) -> bool:
-    """True if a happy-ending Normal step appears before the next Warning."""
+    """True if a recovery step appears before the next Warning.
+
+    For a condition-scoped warning (node pressure, operator degraded, …)
+    only its matching counter-condition counts: the snapshot still
+    reports the condition as true, so an unrelated positive step such as
+    NodeReadyTransition must not clear it.
+    """
+    warn_reason = chain[warn_index].get("reason", "")
+    specific = _recovery_reasons_for(warn_reason, rules)
+    accepted = specific if specific is not None else rules["happy_ending_reasons"]
+
     for j in range(warn_index + 1, len(chain)):
         if _step_event_type(chain[j]) == "Warning":
             return False
-        if chain[j].get("reason", "") in rules["happy_ending_reasons"]:
+        if _reason_in(chain[j].get("reason", ""), accepted):
             return True
     return False
 
@@ -229,7 +311,7 @@ def _collect_actionable_warnings(
             continue
 
         reason = step.get("reason", "")
-        if reason in rules["investigate_exclude"]:
+        if _reason_in(reason, rules["investigate_exclude"]):
             suppressed.append(reason)
             suppressed_indices.add(i)
             continue
@@ -241,15 +323,15 @@ def _collect_actionable_warnings(
                 break
 
         if (
-            prev_reason in rules["lifecycle_terminal"]
-            and reason in rules["ignore_after_terminal"]
+            _reason_in(prev_reason, rules["lifecycle_terminal"])
+            and _reason_in(reason, rules["ignore_after_terminal"])
         ):
             suppressed.append(reason)
             suppressed_indices.add(i)
             continue
 
         if _warning_recovered_before_next(chain, i, rules):
-            is_hard = reason in rules["hard_failure"]
+            is_hard = _reason_in(reason, rules["hard_failure"])
             if not is_hard or suppress_recovered_hard:
                 suppressed.append(reason)
                 suppressed_indices.add(i)
@@ -260,14 +342,41 @@ def _collect_actionable_warnings(
     return actionable, suppressed
 
 
+def _unrecovered_condition_warnings(chain: List[dict], rules: dict) -> List[str]:
+    """Condition-scoped warnings in *chain* with no matching recovery after them.
+
+    These describe state the snapshot still reports as true, so they block
+    a whole-entity downgrade no matter how the chain ends.
+    """
+    unrecovered: List[str] = []
+    for i, step in enumerate(chain):
+        if _step_event_type(step) != "Warning":
+            continue
+        reason = step.get("reason", "")
+        accepted = _recovery_reasons_for(reason, rules)
+        if accepted is None:
+            continue
+        if not any(
+            _reason_in(later.get("reason", ""), accepted)
+            for later in chain[i + 1:]
+        ):
+            unrecovered.append(reason)
+    return unrecovered
+
+
 def _has_happy_ending(chain: List[dict], rules: dict) -> bool:
     """Check if chain ends with a positive Normal outcome after warnings.
 
-    Only meaningful for investigate-tier entities (no hard failures).
-    Returns True if the chain's last step is a Normal-type event
-    whose reason is in the happy_ending_positive_reasons set.
+    Returns True if the chain's last step is a Normal-type event whose
+    reason is in the happy_ending_positive_reasons set.
+
+    A chain still holding an unrecovered condition-scoped warning never
+    counts as a happy ending: a node that is Ready but still under memory
+    pressure has not recovered, it is only partly healthy.
     """
     if not chain:
+        return False
+    if _unrecovered_condition_warnings(chain, rules):
         return False
     last_step = chain[-1]
     last_event_type = last_step.get("event_type", "")
@@ -275,7 +384,7 @@ def _has_happy_ending(chain: List[dict], rules: dict) -> bool:
         last_event_type = _extract_event_type(last_step.get("cluster_key", ""))
     if last_event_type == "Warning":
         return False
-    return last_step.get("reason", "") in rules["happy_ending_reasons"]
+    return _reason_in(last_step.get("reason", ""), rules["happy_ending_reasons"])
 
 
 def _classify_entity(data: dict, cfg7: dict) -> Tuple[str, List[str], List[str]]:
@@ -295,8 +404,7 @@ def _classify_entity(data: dict, cfg7: dict) -> Tuple[str, List[str], List[str]]
     if not warning_reasons:
         return "normal", [], suppressed
 
-    warning_set = set(warning_reasons)
-    if warning_set & rules["hard_failure"]:
+    if any(_reason_in(r, rules["hard_failure"]) for r in warning_reasons):
         suppress_recovered = cfg7.get("suppress_recovered_hard_failures", False)
         if suppress_recovered and _has_happy_ending(chain, rules):
             return "normal", [], suppressed + warning_reasons
