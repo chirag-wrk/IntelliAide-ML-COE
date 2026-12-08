@@ -63,8 +63,8 @@ class TestClusterStateSection(unittest.TestCase):
         self.html = render_coe_chronology_html(self.document, samples=2)
 
     def test_section_and_nav_present(self):
-        self.assertIn('id="cluster-state"', self.html)
-        self.assertIn("#cluster-state", self.html)
+        self.assertIn('id="infrastructure-events"', self.html)
+        self.assertIn("#infrastructure-events", self.html)
 
     def test_all_cluster_entities_survive_sampling(self):
         headings = _headings(self.html)
@@ -108,16 +108,16 @@ class TestClusterStateScoping(unittest.TestCase):
 
     def test_absent_for_pod_scope(self):
         html = render_coe_chronology_html(self.document, kind="Pod")
-        self.assertNotIn('id="cluster-state"', html)
+        self.assertNotIn('id="infrastructure-events"', html)
 
     def test_present_for_node_scope(self):
         html = render_coe_chronology_html(self.document, kind="Node")
-        self.assertIn('id="cluster-state"', html)
+        self.assertIn('id="infrastructure-events"', html)
 
     def test_absent_when_no_cluster_entities(self):
         document = _document(normal={"ns/Pod/pod-a": _entity(_step("Started"))})
         html = render_coe_chronology_html(document)
-        self.assertNotIn('id="cluster-state"', html)
+        self.assertNotIn('id="infrastructure-events"', html)
 
 
 class TestClusterStateMetrics(unittest.TestCase):
@@ -165,6 +165,38 @@ class TestClusterStateMetrics(unittest.TestCase):
         html = render_coe_chronology_html(document)
         headings = _headings(html)
         self.assertEqual(headings.count("cluster/ClusterOperator/op-a"), 1)
+
+
+class TestUpgradeHistoryTable(unittest.TestCase):
+    """Upgrade history renders as a table of version spans."""
+
+    def test_upgrade_history_table_renders(self):
+        document = _document(
+            requires_attention={
+                "cluster/ClusterVersion/version": _entity(
+                    _step("ClusterUpgradeStarted_4.19.18"),
+                    _step("ClusterUpgradeCompleted_4.19.18"),
+                    _step("ClusterUpgradeStarted_4.18.27"),
+                    severity="requires_attention",
+                ),
+            }
+        )
+        html = render_coe_chronology_html(document)
+        self.assertIn("<h3>Upgrade history</h3>", html)
+        self.assertIn("4.19.18", html)
+        self.assertIn("Completed", html)
+        # A started-but-never-completed upgrade shows as in progress with
+        # an empty completion cell.
+        self.assertIn("4.18.27", html)
+        self.assertIn("In progress", html)
+        self.assertIn("<td>—</td>", html)
+
+    def test_upgrade_history_absent_without_version_entity(self):
+        document = _document(
+            normal={"cluster/Node/node-a": _entity(_step("NodeReadyTransition"))}
+        )
+        html = render_coe_chronology_html(document)
+        self.assertNotIn("<h3>Upgrade history</h3>", html)
 
 
 if __name__ == "__main__":

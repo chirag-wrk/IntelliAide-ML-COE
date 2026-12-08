@@ -90,17 +90,28 @@ def _empty_report() -> Dict[str, Any]:
         "cluster_scoped_found": False,
         "files_read": 0,
         "files_failed": [],
+        "files_redacted": [],
         "missing_resources": [],
         "documents_by_kind": {},
     }
 
 
 def _resolve_resource_paths(base: Path, relative: str) -> List[Path]:
-    """Expand one resource spec into concrete file paths."""
+    """Expand one resource spec into concrete file paths.
+
+    Some collectors replace cluster-scoped objects with
+    ``<name>.yaml.redacted`` (content ``REDACTED``). Those are matched too,
+    so the report can distinguish "redacted by the collector" from
+    "absent"; the loader yields no documents for redacted content.
+    """
     if "*" in relative:
-        return sorted(base.glob(relative))
+        found = set(base.glob(relative)) | set(base.glob(relative + ".redacted"))
+        return sorted(found)
     candidate = base / relative
-    return [candidate] if candidate.is_file() else []
+    if candidate.is_file():
+        return [candidate]
+    redacted = base / (relative + ".redacted")
+    return [redacted] if redacted.is_file() else []
 
 
 def discover_cluster_state(
@@ -125,6 +136,8 @@ def discover_cluster_state(
 
     Missing files are recorded in the report rather than raised: archives
     are frequently partial, and a missing pool file must not abort the run.
+    Collector-redacted files (``*.yaml.redacted``) are listed under
+    ``files_redacted`` and contribute no documents.
 
     Returns:
         (documents, report)
@@ -153,6 +166,8 @@ def discover_cluster_state(
 
         for file_path in paths:
             report["files_read"] += 1
+            if file_path.name.endswith(".redacted"):
+                report["files_redacted"].append(str(file_path))
             raw_docs, failed = load_resource_documents(file_path)
             if failed:
                 report["files_failed"].append(str(file_path))

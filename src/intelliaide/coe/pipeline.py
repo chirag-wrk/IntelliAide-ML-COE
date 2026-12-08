@@ -176,6 +176,9 @@ def run_cluster_state(cfg: dict, events: List[Dict[str, Any]]) -> List[Dict[str,
         "archive_roots": [r["archive_root"] for r in fetch_reports],
         "files_read": sum(r["files_read"] for r in fetch_reports),
         "files_failed": [f for r in fetch_reports for f in r["files_failed"]],
+        "files_redacted": [
+            f for r in fetch_reports for f in r.get("files_redacted", [])
+        ],
         "missing_resources": sorted(
             {m for r in fetch_reports for m in r["missing_resources"]}
         ),

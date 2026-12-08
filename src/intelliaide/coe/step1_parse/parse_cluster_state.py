@@ -112,13 +112,14 @@ def _rfc3339(value: Any) -> str:
     return str(value)
 
 
-def _condition_fields(condition: dict) -> Tuple[str, str, str, str]:
-    """Return (type, status, lastTransitionTime, message) as strings."""
+def _condition_fields(condition: dict) -> Tuple[str, str, str, str, str]:
+    """Return (type, status, lastTransitionTime, message, reason)."""
     return (
         str(condition.get("type") or ""),
         str(condition.get("status") or ""),
         _rfc3339(condition.get("lastTransitionTime")),
         str(condition.get("message") or ""),
+        str(condition.get("reason") or ""),
     )
 
 
@@ -203,7 +204,7 @@ def _normalise_node(doc: dict, ident: dict, emit) -> None:
     ready_transition = ""
 
     for condition in _conditions(status):
-        ctype, cstatus, transition, message = _condition_fields(condition)
+        ctype, cstatus, transition, message, creason = _condition_fields(condition)
         if not transition:
             continue
 
@@ -214,8 +215,7 @@ def _normalise_node(doc: dict, ident: dict, emit) -> None:
                 reason="NodeReadyTransition" if ready else "NodeNotReadyTransition",
                 event_type="Normal" if ready else "Warning",
                 message=_truncate(
-                    f"Node {name} Ready={cstatus} "
-                    f"({condition.get('reason') or 'unknown'}): {message}"
+                    f"Node {name} Ready={cstatus} ({creason or 'unknown'}): {message}"
                 ),
                 timestamp=transition,
                 confidence=CONFIDENCE_APPROXIMATE,
@@ -292,14 +292,16 @@ def _normalise_cluster_version(doc: dict, ident: dict, emit) -> None:
                 )
 
     for condition in _conditions(status):
-        ctype, cstatus, transition, message = _condition_fields(condition)
+        ctype, cstatus, transition, message, creason = _condition_fields(condition)
         if not transition:
             continue
         if ctype == "Failing" and cstatus == "True":
             emit(
                 reason="ClusterVersionFailing",
                 event_type="Warning",
-                message=_truncate(f"Cluster version failing: {message}"),
+                message=_truncate(
+                    f"Cluster version failing ({creason or 'unknown'}): {message}"
+                ),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
             )
@@ -307,7 +309,11 @@ def _normalise_cluster_version(doc: dict, ident: dict, emit) -> None:
             emit(
                 reason="ClusterNotUpgradeable",
                 event_type="Warning",
-                message=_truncate(f"Cluster not upgradeable: {message}"),
+                # Surface the condition's own reason (AdminAckRequired,
+                # UpdateInProgress, ...) rather than assuming one.
+                message=_truncate(
+                    f"Cluster not upgradeable ({creason or 'unknown'}): {message}"
+                ),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
             )
@@ -331,7 +337,7 @@ def _normalise_cluster_operator(doc: dict, ident: dict, emit) -> None:
     name = ident["name"]
 
     for condition in _conditions(status):
-        ctype, cstatus, transition, message = _condition_fields(condition)
+        ctype, cstatus, transition, message, _creason = _condition_fields(condition)
         if not transition:
             continue
 
@@ -360,16 +366,22 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
 
     machine_count = status.get("machineCount")
     updated_count = status.get("updatedMachineCount")
+    ready_count = status.get("readyMachineCount")
     degraded_count = status.get("degradedMachineCount")
     configuration = status.get("configuration")
     config_name = ""
     if isinstance(configuration, dict):
         config_name = str(configuration.get("name") or "")
 
+    degraded_condition_seen = False
+    rollout_transition = ""
     for condition in _conditions(status):
-        ctype, cstatus, transition, message = _condition_fields(condition)
+        ctype, cstatus, transition, message, _creason = _condition_fields(condition)
         if not transition or cstatus != "True":
             continue
+
+        if ctype in ("Updated", "Updating") and transition > rollout_transition:
+            rollout_transition = transition
 
         if ctype == "Updated":
             emit(
@@ -377,7 +389,8 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
                 event_type="Normal",
                 message=_truncate(
                     f"Pool {name} updated: {updated_count}/{machine_count} "
-                    f"machines on {config_name or 'current config'}"
+                    f"machines on {config_name or 'current config'} "
+                    f"({ready_count} ready)"
                 ),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
@@ -388,12 +401,13 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
                 event_type="Normal",
                 message=_truncate(
                     f"Pool {name} updating: {updated_count}/{machine_count} "
-                    f"machines updated. {message}"
+                    f"machines updated, {ready_count} ready. {message}"
                 ),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
             )
         elif ctype == "Degraded":
+            degraded_condition_seen = True
             emit(
                 reason="MachineConfigPoolDegraded",
                 event_type="Warning",
@@ -402,6 +416,25 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
                 ),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
+            )
+
+    # The counters are the authoritative "active operation" signal: a
+    # snapshot can hold degraded machines while the Degraded condition is
+    # absent or carries no transition time. Emit on the count alone then,
+    # with the best timestamp available (rollout transition, else object
+    # creation) and approximate confidence, since the timing is inferred.
+    if degraded_count and not degraded_condition_seen:
+        timestamp = rollout_transition or _rfc3339(ident.get("creationTimestamp"))
+        if timestamp:
+            emit(
+                reason="MachineConfigPoolDegraded",
+                event_type="Warning",
+                message=_truncate(
+                    f"Pool {name} degraded: {degraded_count} machine(s) "
+                    f"degraded with no Degraded condition reported"
+                ),
+                timestamp=timestamp,
+                confidence=CONFIDENCE_APPROXIMATE,
             )
 
 
