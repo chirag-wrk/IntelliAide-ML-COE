@@ -1,5 +1,6 @@
 """Tests for ML modules (no LLM needed)."""
-from intelliaide.ml import classify_critical_fields, analyze_logs
+
+from intelliaide.ml import analyze_logs, classify_critical_fields
 
 
 class TestMLImports:

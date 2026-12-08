@@ -36,16 +36,27 @@ file returns ([], yaml_failed=True) so other input files can still be processed.
 
 import glob
 import warnings
-import yaml
-from typing import List, Dict, Any, Tuple
 from pathlib import Path
+from typing import Any, Dict, List, Tuple
 
+import yaml
 
 DEFAULT_EXTRACT_FIELDS = [
-    "namespace", "type", "reason", "message", "count",
-    "involvedObject", "source", "firstTimestamp", "lastTimestamp",
-    "eventTime", "action", "series", "related",
-    "reportingComponent", "reportingInstance",
+    "namespace",
+    "type",
+    "reason",
+    "message",
+    "count",
+    "involvedObject",
+    "source",
+    "firstTimestamp",
+    "lastTimestamp",
+    "eventTime",
+    "action",
+    "series",
+    "related",
+    "reportingComponent",
+    "reportingInstance",
 ]
 
 
@@ -68,18 +79,22 @@ def _normalise_object_ref(raw: dict | None) -> dict:
     """
     if not raw or not isinstance(raw, dict):
         return {
-            "kind": "", "name": "", "namespace": "",
-            "uid": "", "apiVersion": "", "resourceVersion": "",
+            "kind": "",
+            "name": "",
+            "namespace": "",
+            "uid": "",
+            "apiVersion": "",
+            "resourceVersion": "",
             "fieldPath": "",
         }
     return {
-        "kind":            raw.get("kind", ""),
-        "name":            raw.get("name", ""),
-        "namespace":       raw.get("namespace", ""),
-        "uid":             raw.get("uid", ""),
-        "apiVersion":      raw.get("apiVersion", ""),
+        "kind": raw.get("kind", ""),
+        "name": raw.get("name", ""),
+        "namespace": raw.get("namespace", ""),
+        "uid": raw.get("uid", ""),
+        "apiVersion": raw.get("apiVersion", ""),
         "resourceVersion": raw.get("resourceVersion", ""),
-        "fieldPath":       raw.get("fieldPath", ""),
+        "fieldPath": raw.get("fieldPath", ""),
     }
 
 
@@ -93,7 +108,7 @@ def _normalise_source(raw: dict | None) -> dict:
         return {"component": "", "host": ""}
     return {
         "component": raw.get("component", ""),
-        "host":      raw.get("host", ""),
+        "host": raw.get("host", ""),
     }
 
 
@@ -106,7 +121,7 @@ def _normalise_series(raw: dict | None) -> dict:
     if not raw or not isinstance(raw, dict):
         return {"count": 0, "lastObservedTime": ""}
     return {
-        "count":            raw.get("count", 0),
+        "count": raw.get("count", 0),
         "lastObservedTime": raw.get("lastObservedTime", ""),
     }
 
@@ -182,9 +197,7 @@ def _extract_event_fields(raw: dict, fields: List[str]) -> dict:
 
         elif field == "message":
             # events.k8s.io/v1 uses 'note' instead of 'message'
-            event["message"] = _safe_str(
-                raw.get("message") or raw.get("note") or ""
-            )
+            event["message"] = _safe_str(raw.get("message") or raw.get("note") or "")
 
         elif field == "count":
             event["count"] = _resolve_count(raw)
@@ -198,8 +211,8 @@ def _extract_event_fields(raw: dict, fields: List[str]) -> dict:
             )
             # metadata.creationTimestamp is nested — handle as fallback
             if not event["firstTimestamp"]:
-                event["firstTimestamp"] = (
-                    raw.get("metadata", {}).get("creationTimestamp", "")
+                event["firstTimestamp"] = raw.get("metadata", {}).get(
+                    "creationTimestamp", ""
                 )
 
         elif field == "lastTimestamp":
@@ -214,7 +227,8 @@ def _extract_event_fields(raw: dict, fields: List[str]) -> dict:
             # Also check series.lastObservedTime (may be more recent)
             series_last = (
                 raw.get("series", {}).get("lastObservedTime", "")
-                if isinstance(raw.get("series"), dict) else ""
+                if isinstance(raw.get("series"), dict)
+                else ""
             )
             if series_last and event.get("lastTimestamp", ""):
                 if series_last > event["lastTimestamp"]:
@@ -234,15 +248,11 @@ def _extract_event_fields(raw: dict, fields: List[str]) -> dict:
         elif field == "reportingComponent":
             # events.k8s.io/v1 uses 'reportingController'
             event["reportingComponent"] = _safe_str(
-                raw.get("reportingComponent")
-                or raw.get("reportingController")
-                or ""
+                raw.get("reportingComponent") or raw.get("reportingController") or ""
             )
 
         elif field == "reportingInstance":
-            event["reportingInstance"] = _safe_str(
-                raw.get("reportingInstance") or ""
-            )
+            event["reportingInstance"] = _safe_str(raw.get("reportingInstance") or "")
 
         elif field == "reason":
             event["reason"] = _safe_str(raw.get("reason") or "")
@@ -313,8 +323,7 @@ def _load_yaml_documents(path: str) -> Tuple[List[dict], bool]:
             items = doc["items"]
             if isinstance(items, list):
                 events.extend(
-                    i for i in items
-                    if isinstance(i, dict) and _is_event_object(i)
+                    i for i in items if isinstance(i, dict) and _is_event_object(i)
                 )
         elif _is_event_object(doc):
             events.append(doc)
@@ -426,13 +435,9 @@ def run_with_report(cfg: dict) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     input_paths = _resolve_input_paths(cfg)
     if not input_paths:
         raw_file = cfg.get("pipeline", {}).get("input_file", "")
-        raise FileNotFoundError(
-            f"No event files found. input_file='{raw_file}'"
-        )
+        raise FileNotFoundError(f"No event files found. input_file='{raw_file}'")
 
-    fields = cfg.get("step1_parse", {}).get(
-        "extract_fields", DEFAULT_EXTRACT_FIELDS
-    )
+    fields = cfg.get("step1_parse", {}).get("extract_fields", DEFAULT_EXTRACT_FIELDS)
     dedup_mode = cfg.get("step1_parse", {}).get("dedup_mode", "none")
 
     report = _empty_ingestion_report()
@@ -468,9 +473,7 @@ def run_with_report(cfg: dict) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     report["events_after_dedup"] = len(all_events)
 
     if not all_events:
-        warnings.warn(
-            f"No Event objects found in {report['files_read']} input file(s)"
-        )
+        warnings.warn(f"No Event objects found in {report['files_read']} input file(s)")
 
     cfg["_ingestion_report"] = report
     return all_events, report

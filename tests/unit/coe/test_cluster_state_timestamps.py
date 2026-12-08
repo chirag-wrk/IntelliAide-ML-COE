@@ -23,13 +23,15 @@ def _node_docs(condition_yaml):
         "status:\n"
         "  conditions:\n" + condition_yaml
     )
-    return [{
-        "resource_kind": "Node",
-        "doc": doc,
-        "_source_file": "/archive/Node.yaml",
-        "_ingest_file": "/archive/Node.yaml",
-        "_collection_id": "archive-1",
-    }]
+    return [
+        {
+            "resource_kind": "Node",
+            "doc": doc,
+            "_source_file": "/archive/Node.yaml",
+            "_ingest_file": "/archive/Node.yaml",
+            "_collection_id": "archive-1",
+        }
+    ]
 
 
 def test_pyyaml_really_produces_datetime():
@@ -54,6 +56,7 @@ def test_unquoted_condition_timestamp_is_parseable():
 
 def test_quoted_and_unquoted_agree():
     """Both spellings must produce identical timestamps."""
+
     def first_ts(raw):
         docs = _node_docs(
             "    - type: Ready\n"
@@ -61,9 +64,9 @@ def test_quoted_and_unquoted_agree():
             f"      lastTransitionTime: {raw}\n"
         )
         events, _idx, _rep = pcs.run(docs)
-        return next(
-            e for e in events if e["reason"] == "NodeReadyTransition"
-        )["firstTimestamp"]
+        return next(e for e in events if e["reason"] == "NodeReadyTransition")[
+            "firstTimestamp"
+        ]
 
     assert first_ts("2025-01-01T10:00:00Z") == first_ts("'2025-01-01T10:00:00Z'")
 
@@ -81,13 +84,15 @@ def test_unquoted_clusterversion_history_is_parseable():
         "      completionTime: 2025-01-01T08:45:00Z\n"
         "      state: Completed\n"
     )
-    docs = [{
-        "resource_kind": "ClusterVersion",
-        "doc": doc,
-        "_source_file": "/archive/cv.yaml",
-        "_ingest_file": "/archive/cv.yaml",
-        "_collection_id": "archive-1",
-    }]
+    docs = [
+        {
+            "resource_kind": "ClusterVersion",
+            "doc": doc,
+            "_source_file": "/archive/cv.yaml",
+            "_ingest_file": "/archive/cv.yaml",
+            "_collection_id": "archive-1",
+        }
+    ]
     events, _idx, _rep = pcs.run(docs)
     assert events
     for event in events:
@@ -112,7 +117,11 @@ def test_unquoted_clusterversion_history_is_parseable():
         # A non-UTC offset is converted, not truncated.
         (
             datetime.datetime(
-                2025, 1, 1, 15, 30,
+                2025,
+                1,
+                1,
+                15,
+                30,
                 tzinfo=datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
             ),
             "2025-01-01T10:00:00Z",

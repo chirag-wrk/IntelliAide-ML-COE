@@ -88,6 +88,7 @@ def estimate_tokens(text: str, model_id: str = "") -> int:
     cpt = next((v for k, v in CHARS_PER_TOKEN.items() if k in model_lower), 3.7)
     return max(1, int(len(text) / cpt))
 
+
 # ---------------------------------------------------------------------------
 # 0b. LLM ERROR CLASSIFICATION HELPER
 #     Classifies HTTP errors from LLM API calls into the categories
@@ -1649,7 +1650,6 @@ def execute_generate_causal_dag(
 
     try:
         from intelliaide.llm.rca import generate_rca_causal_dag
-
         from intelliaide.paths import get_results_dir
     except ImportError as e:
         return {

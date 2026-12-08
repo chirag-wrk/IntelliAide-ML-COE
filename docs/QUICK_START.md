@@ -15,8 +15,12 @@ session = intelliaide.AnalysisSession(workspace="/tmp/analysis-001")
 config = intelliaide.IntelliAideConfig.from_file("config.json")
 
 # Full pipeline (LLM)
-result = intelliaide.run(session, user_query="Pod CrashLoopBackOff in namespace X",
-                         must_gather_root="/path/to/must-gather", config=config)
+result = intelliaide.run(
+    session,
+    user_query="Pod CrashLoopBackOff in namespace X",
+    must_gather_root="/path/to/must-gather",
+    config=config,
+)
 
 # COE chronology (offline) — always JSON + HTML
 coe = intelliaide.build_coe_chronology(session, "/path/to/must-gather-or-events.yaml")

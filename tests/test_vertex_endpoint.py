@@ -1,12 +1,14 @@
 """Tests for Vertex AI endpoint resolution."""
-import os
 
 from intelliaide.llm.rca import (
     get_llm_config,
     resolve_api_endpoint,
     resolve_project_id,
 )
-from intelliaide.selection.file_selector import MustGatherFileSelector, _is_vertex_api_url
+from intelliaide.selection.file_selector import (
+    MustGatherFileSelector,
+    _is_vertex_api_url,
+)
 
 
 def test_is_vertex_api_url_detects_full_endpoint():

@@ -275,7 +275,7 @@ When multiple problem categories overlap:
 
 ### etcd Issues
 **Primary**: `etcd_info/`, `namespaces/openshift-etcd/`
-**Required Dependencies**: 
+**Required Dependencies**:
 - `namespaces/openshift-kube-apiserver/` (API server impact)
 - `cluster-scoped-resources/config.openshift.io/clusteroperators.yaml` (operator status)
 - `audit_logs/etcd/` (if audit enabled)
@@ -410,4 +410,3 @@ Apply path format standards and ensure consistent wildcard usage.
 - **OpenShift Documentation**: [Official must-gather docs](https://docs.openshift.com/)
 
 ---
-

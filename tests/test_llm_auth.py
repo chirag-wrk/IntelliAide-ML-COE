@@ -1,16 +1,17 @@
 """Tests for LLM auth/provider layer."""
+
 import pytest
 
 from intelliaide.config import IntelliAideConfig
 from intelliaide.llm.auth import (
-    LLMProvider,
     AnthropicProvider,
     CustomGatewayProvider,
+    LLMProvider,
     RESTProvider,
     VertexProvider,
     detect_provider,
-    register_provider,
     get_provider,
+    register_provider,
 )
 
 

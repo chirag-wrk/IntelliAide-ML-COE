@@ -1,13 +1,18 @@
 """Integration tests for intelliaide.perform_rca() with real must-gather data"""
-import pytest
-import intelliaide
+
 from pathlib import Path
+
+import pytest
+
+import intelliaide
 
 
 class TestPerformRCAWithRealData:
     """Test RCA generation with real must-gather data."""
 
-    def test_perform_rca_from_real_small_analysis(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_perform_rca_from_real_small_analysis(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """RCA from real small must-gather analysis."""
         # Analyze real files
         mg_path = Path(small_must_gather)
@@ -20,9 +25,7 @@ class TestPerformRCAWithRealData:
 
         # Real analysis
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         print(f"Analyzed {len(file_paths)} real files")
@@ -33,7 +36,7 @@ class TestPerformRCAWithRealData:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why are pods in test-namespace failing with ImagePullBackOff?"
+            query="Why are pods in test-namespace failing with ImagePullBackOff?",
         )
 
         assert result is not None
@@ -42,7 +45,9 @@ class TestPerformRCAWithRealData:
         if isinstance(result, dict):
             print(f"   Result keys: {list(result.keys())[:5]}")
 
-    def test_perform_rca_from_medium_must_gather(self, session, test_config, medium_must_gather, mock_llm_api):
+    def test_perform_rca_from_medium_must_gather(
+        self, session, test_config, medium_must_gather, mock_llm_api
+    ):
         """RCA from real production must-gather (3099 files)."""
         # Use real production dump
         mg_path = Path(medium_must_gather)
@@ -57,9 +62,7 @@ class TestPerformRCAWithRealData:
 
         # Analyze real production data
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         # Generate RCA from real production data
@@ -67,14 +70,16 @@ class TestPerformRCAWithRealData:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="What issues are present in this cluster?"
+            query="What issues are present in this cluster?",
         )
 
         assert result is not None
         print(f"✅ RCA from {len(yaml_files)} real production files")
         print(f"   Must-gather: {medium_must_gather}")
 
-    def test_perform_rca_with_different_queries_on_real_data(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_perform_rca_with_different_queries_on_real_data(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """RCA with various queries on same real analysis."""
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:5]
@@ -82,30 +87,27 @@ class TestPerformRCAWithRealData:
 
         # Single real analysis
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         # Multiple queries on same analysis
         queries = [
             "What caused the pod failures?",
             "Why are containers not starting?",
-            "Explain the ImagePullBackOff errors"
+            "Explain the ImagePullBackOff errors",
         ]
 
         for query in queries:
             result = intelliaide.perform_rca(
-                session=session,
-                analysis=analysis,
-                query=query,
-                config=test_config
+                session=session, analysis=analysis, query=query, config=test_config
             )
             assert result is not None
 
         print(f"✅ All {len(queries)} RCA queries on real data completed")
 
-    def test_perform_rca_with_node_issues(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_perform_rca_with_node_issues(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """RCA for node-related issues from real data."""
         mg_path = Path(small_must_gather)
 
@@ -117,27 +119,31 @@ class TestPerformRCAWithRealData:
         file_paths = [str(f.relative_to(mg_path)) for f in all_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         result = intelliaide.perform_rca(
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why is worker-1 node showing NotReady status?"
+            query="Why is worker-1 node showing NotReady status?",
         )
 
         assert result is not None
         print(f"✅ RCA for node issues from {len(node_files)} real node files")
 
-    def test_perform_rca_with_operator_data(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_perform_rca_with_operator_data(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """RCA with operator status from real data."""
         mg_path = Path(small_must_gather)
 
         # Get operator files
-        operator_files = list(mg_path.glob("cluster-scoped-resources/operators.coreos.com/clusteroperators/*.yaml"))
+        operator_files = list(
+            mg_path.glob(
+                "cluster-scoped-resources/operators.coreos.com/clusteroperators/*.yaml"
+            )
+        )
 
         if not operator_files:
             pytest.skip("No operator files in fixture")
@@ -145,16 +151,14 @@ class TestPerformRCAWithRealData:
         file_paths = [str(f.relative_to(mg_path)) for f in operator_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         result = intelliaide.perform_rca(
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why is the network operator degraded?"
+            query="Why is the network operator degraded?",
         )
 
         assert result is not None
@@ -168,10 +172,7 @@ class TestPerformRCAEdgeCases:
         """RCA handles empty analysis gracefully."""
         try:
             result = intelliaide.perform_rca(
-                session=session,
-                analysis={},
-                query="Any issues?",
-                config=test_config
+                session=session, analysis={}, query="Any issues?", config=test_config
             )
             assert result is not None or True
             print("✅ Empty analysis handled gracefully")
@@ -185,7 +186,9 @@ class TestPerformRCAEdgeCases:
 class TestPerformRCAPerformance:
     """Performance tests with real data."""
 
-    def test_rca_performance_with_real_data(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_rca_performance_with_real_data(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """RCA completes quickly even with real data."""
         import time
 
@@ -195,9 +198,7 @@ class TestPerformRCAPerformance:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         # Time RCA
@@ -206,7 +207,7 @@ class TestPerformRCAPerformance:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Quick performance test"
+            query="Quick performance test",
         )
         elapsed = time.time() - start
 
@@ -221,28 +222,29 @@ class TestPerformRCAPerformance:
 class TestPerformRCAOutput:
     """Test RCA output structure."""
 
-    def test_rca_output_structure(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_rca_output_structure(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """RCA output has expected structure."""
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         result = intelliaide.perform_rca(
-            session=session,
-            analysis=analysis,
-            config=test_config,
-            query="Test query"
+            session=session, analysis=analysis, config=test_config, query="Test query"
         )
 
         # Check for common RCA keys
-        common_keys = ['root_cause', 'rca', 'analysis', 'recommendations', 'summary']
-        found_keys = [key for key in common_keys if key in result] if isinstance(result, dict) else []
+        common_keys = ["root_cause", "rca", "analysis", "recommendations", "summary"]
+        found_keys = (
+            [key for key in common_keys if key in result]
+            if isinstance(result, dict)
+            else []
+        )
 
         print(f"RCA output type: {type(result)}")
         if isinstance(result, dict):

@@ -20,9 +20,13 @@ Output: Dict[str, List[dict]] -- entity_key → ordered chain steps
 
 import math
 from collections import defaultdict
-from typing import List, Dict, Any, Tuple
+from typing import Any, Dict, List, Tuple
 
-from intelliaide.coe.step6_chains import sort_by_timestamp, dedupe_consecutive, build_entity_chain
+from intelliaide.coe.step6_chains import (
+    build_entity_chain,
+    dedupe_consecutive,
+    sort_by_timestamp,
+)
 
 
 def build_markov_transitions(
@@ -100,9 +104,7 @@ def _greedy_chain(
     return chain
 
 
-def _score_sequence(
-    reasons: List[str], probs: Dict[str, Dict[str, float]]
-) -> float:
+def _score_sequence(reasons: List[str], probs: Dict[str, Dict[str, float]]) -> float:
     """Geometric mean of transition probabilities along a reason sequence."""
     if len(reasons) < 2:
         return 1.0
@@ -117,9 +119,7 @@ def _score_sequence(
     return math.exp(log_sum / n) if n > 0 else 0.0
 
 
-def run(
-    merged: List[Dict[str, Any]], cfg: dict
-) -> Dict[str, Any]:
+def run(merged: List[Dict[str, Any]], cfg: dict) -> Dict[str, Any]:
     """Build Markov-based chains per entity.
 
     Returns: {entity_key: {chain: [...], typicality_score, greedy_canonical}}

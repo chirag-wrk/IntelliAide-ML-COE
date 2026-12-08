@@ -15,8 +15,8 @@ from typing import Any, Dict, List, Optional
 
 from intelliaide.analysis.data_analyzer import DataAnalyzer
 from intelliaide.config import IntelliAideConfig
-from intelliaide.session import AnalysisSession
 from intelliaide.hydra_client import HydraClient
+from intelliaide.session import AnalysisSession
 
 
 def ml_compression(

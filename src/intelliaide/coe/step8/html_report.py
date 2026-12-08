@@ -13,7 +13,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Optional, Union
 from urllib.parse import urlsplit
 
 from intelliaide.coe.step7_combine.entity_keys import kind_from_entity_key
@@ -119,7 +119,9 @@ def string_list(value: Any, name: str) -> list[str]:
 def validate_coe_document(document: dict, source: str) -> list[str]:
     """Validate tiered COE JSON; omitted tiers remain unknown, not zero."""
     if not isinstance(document, dict) or not any(t in document for t in TIERS):
-        raise CoeReportError(f"{source}: expected at least one tier: {', '.join(TIERS)}")
+        raise CoeReportError(
+            f"{source}: expected at least one tier: {', '.join(TIERS)}"
+        )
     metadata = document.get("metadata", {})
     if not isinstance(metadata, dict):
         raise CoeReportError(f"{source}: metadata must be an object")
@@ -150,7 +152,9 @@ def validate_coe_document(document: dict, source: str) -> list[str]:
                 raise CoeReportError(f"{source}: {key}.chain must be a list")
             for index, step in enumerate(record.get("chain", [])):
                 where = f"{source}: {key}.chain[{index}]"
-                if not isinstance(step, dict) or not isinstance(step.get("reason"), str):
+                if not isinstance(step, dict) or not isinstance(
+                    step.get("reason"), str
+                ):
                     raise CoeReportError(
                         f"{where}: expected an object with a string reason"
                     )
@@ -160,8 +164,10 @@ def validate_coe_document(document: dict, source: str) -> list[str]:
                     "event_type",
                     "sample_message",
                 ):
-                    if field in step and step[field] is not None and not isinstance(
-                        step[field], str
+                    if (
+                        field in step
+                        and step[field] is not None
+                        and not isinstance(step[field], str)
                     ):
                         raise CoeReportError(
                             f"{where}.{field} must be a string or null"
@@ -230,7 +236,9 @@ def scenario_from_document(
 ) -> Scenario:
     """Build a single-scenario view from an in-memory COE document."""
     warnings = validate_coe_document(document, source_name)
-    path = Path(json_source_path) if json_source_path else Path("chronology_chains.json")
+    path = (
+        Path(json_source_path) if json_source_path else Path("chronology_chains.json")
+    )
     digest = None
     if path.is_file():
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -267,7 +275,9 @@ def load_scenarios(config: dict, base: Path, inputs: list[Path]) -> list[Scenari
             for path in inputs
         ]
     if not specs:
-        raise CoeReportError("Provide --input JSON files or a config containing scenarios")
+        raise CoeReportError(
+            "Provide --input JSON files or a config containing scenarios"
+        )
     result: list[Scenario] = []
     ids: set[str] = set()
     for spec in specs:
@@ -340,7 +350,11 @@ def gather(scenarios: list[Scenario], tier: str, kind: str = "all") -> list[dict
             group["target"] |= key == scenario.config.get("target_entity")
     return sorted(
         groups.values(),
-        key=lambda g: (not g["target"], g["key"], ",".join(s.id for s in g["scenarios"])),
+        key=lambda g: (
+            not g["target"],
+            g["key"],
+            ",".join(s.id for s in g["scenarios"]),
+        ),
     )
 
 
@@ -446,9 +460,7 @@ def _pipeline_metadata_html(metadata: dict) -> str:
             if flag in cfg:
                 flags.append(f"{flag}={cfg[flag]}")
         if flags:
-            parts.append(
-                "<li>Step 7 options: " + esc(", ".join(flags)) + "</li>"
-            )
+            parts.append("<li>Step 7 options: " + esc(", ".join(flags)) + "</li>")
         rules = cfg.get("severity_rules")
         if isinstance(rules, dict):
             parts.append(
@@ -485,9 +497,7 @@ def render_pod(group: dict, tier: str, detailed: bool = False) -> str:
         )
     steps = record.get("chain", [])
     if any(s.get("synthetic") for s in steps):
-        approximate = sum(
-            1 for s in steps if s.get("confidence") == "approximate"
-        )
+        approximate = sum(1 for s in steps if s.get("confidence") == "approximate")
         note = (
             "Steps marked ~ are derived from cluster-scoped resource state "
             "rather than recorded events."
@@ -526,10 +536,7 @@ def render_pod(group: dict, tier: str, detailed: bool = False) -> str:
                 confidence = step.get("confidence") or "derived"
                 label = "~ " + label
                 style += " derived"
-                tip += (
-                    f"; Source: cluster-scoped resource state "
-                    f"({confidence})"
-                )
+                tip += f"; Source: cluster-scoped resource state ({confidence})"
                 if confidence == "approximate":
                     tip += (
                         "; the collected files hold current state only, so "
@@ -546,10 +553,10 @@ def render_pod(group: dict, tier: str, detailed: bool = False) -> str:
         )
         for step in steps:
             body.append(
-                f'<tr><td>{esc(step["reason"])}</td><td>'
-                f'{esc(time_label(step.get("first_seen")))}<br>'
-                f'{esc(time_label(step.get("last_seen")))}</td><td>'
-                f'{esc(step.get("total_count", "not supplied"))}</td></tr>'
+                f"<tr><td>{esc(step['reason'])}</td><td>"
+                f"{esc(time_label(step.get('first_seen')))}<br>"
+                f"{esc(time_label(step.get('last_seen')))}</td><td>"
+                f"{esc(step.get('total_count', 'not supplied'))}</td></tr>"
             )
         body.append("</tbody></table>")
     actionable = set(record.get("warning_reasons", []))
@@ -653,8 +660,7 @@ def render_report(
     # RA totals span both sections: RA cluster-scoped entities are rendered
     # under "Node and cluster state", so counting only `ra` would undercount.
     unique_keys = {group["key"] for group in ra} | {
-        group["key"] for tier, group in cluster_state
-        if tier == "requires_attention"
+        group["key"] for tier, group in cluster_state if tier == "requires_attention"
     }
     generated_at = generated_at or datetime.now(timezone.utc).isoformat(
         timespec="seconds"
@@ -663,9 +669,9 @@ def render_report(
         scenarios[0].document.get("metadata", {}) if scenarios else {}
     )
     out = [
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">",
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        f"<title>{esc(title)}</title><style>{CSS}</style></head><body><main class=\"page\">",
+        f'<title>{esc(title)}</title><style>{CSS}</style></head><body><main class="page">',
         f'<header><div class="eyebrow">Chronology of Events</div><h1>{esc(title)}</h1>',
         '<p class="muted">All supplied RA entries in the selected resource scope, '
         "with samples of investigate and normal. Shared identical records appear once.</p>",
@@ -707,10 +713,7 @@ def render_report(
         out.append(f'<section class="scenario"><h3>{esc(scenario.name)}</h3>')
         out.append(
             "<p>"
-            + esc(
-                spec.get("description")
-                or "No scenario description was supplied."
-            )
+            + esc(spec.get("description") or "No scenario description was supplied.")
             + "</p>"
         )
         counts = [
@@ -762,9 +765,7 @@ def render_report(
         )
         out.append(f'<section id="{anchor}"><h2>{heading}</h2>')
         if tier != "requires_attention":
-            out.append(
-                f'<p class="muted">Up to {samples} deterministic samples.</p>'
-            )
+            out.append(f'<p class="muted">Up to {samples} deterministic samples.</p>')
         if not groups:
             out.append("<p>No records to display in this section.</p>")
         for group in groups:
@@ -796,7 +797,7 @@ def render_report(
         "</ul><p>All displayed labels and histories come from the supplied JSON. "
         "This file embeds its styles and displayed data, uses no JavaScript, "
         "and opens offline.</p></section>"
-        f'<footer>Generated {esc(generated_at)}. intelliaide COE HTML report.</footer>'
+        f"<footer>Generated {esc(generated_at)}. intelliaide COE HTML report.</footer>"
         "</main></body></html>"
     )
     return "".join(out)
@@ -858,8 +859,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=[],
         help="One or more tiered COE JSON files",
     )
-    parser.add_argument("--config", type=Path, help="Optional scenario JSON configuration")
-    parser.add_argument("--output", type=Path, required=True, help="Destination HTML file")
+    parser.add_argument(
+        "--config", type=Path, help="Optional scenario JSON configuration"
+    )
+    parser.add_argument(
+        "--output", type=Path, required=True, help="Destination HTML file"
+    )
     parser.add_argument(
         "--samples", type=int, default=2, help="Samples per non-RA tier"
     )

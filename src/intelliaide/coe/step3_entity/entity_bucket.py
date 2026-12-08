@@ -7,10 +7,10 @@ Records inclusion stats and workload / precision metadata on cfg.
 """
 
 from collections import defaultdict
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
-from intelliaide.coe.step3_entity.workload_groups import build_workload_groups
 from intelliaide.coe.step3_entity.relationships import build_entity_relationships
+from intelliaide.coe.step3_entity.workload_groups import build_workload_groups
 
 
 def _involved_kind(event: dict) -> str:

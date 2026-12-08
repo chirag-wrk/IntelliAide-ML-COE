@@ -47,21 +47,17 @@ class TestClusterStateSection(unittest.TestCase):
     def setUp(self):
         # Far more normal pods than the sample budget, so cluster-scoped
         # entities would be crowded out without their own section.
-        normal = {
-            f"ns/Pod/pod-{i}": _entity(_step("Started"))
-            for i in range(40)
-        }
+        normal = {f"ns/Pod/pod-{i}": _entity(_step("Started")) for i in range(40)}
         normal["cluster/Node/node-a"] = _entity(
-            _step("NodeReadyTransition", synthetic=True,
-                  confidence="approximate")
+            _step("NodeReadyTransition", synthetic=True, confidence="approximate")
         )
         normal["cluster/ClusterVersion/version"] = _entity(
-            _step("ClusterUpgradeStarted_4.19.18", synthetic=True,
-                  confidence="explicit")
+            _step(
+                "ClusterUpgradeStarted_4.19.18", synthetic=True, confidence="explicit"
+            )
         )
         normal["cluster/MachineConfigPool/master"] = _entity(
-            _step("MachineConfigPoolUpdated", synthetic=True,
-                  confidence="explicit")
+            _step("MachineConfigPoolUpdated", synthetic=True, confidence="explicit")
         )
         self.document = _document(normal=normal)
         self.html = render_coe_chronology_html(self.document, samples=2)
@@ -103,8 +99,9 @@ class TestClusterStateScoping(unittest.TestCase):
             normal={
                 "ns/Pod/pod-a": _entity(_step("Started")),
                 "cluster/Node/node-a": _entity(
-                    _step("NodeReadyTransition", synthetic=True,
-                          confidence="approximate")
+                    _step(
+                        "NodeReadyTransition", synthetic=True, confidence="approximate"
+                    )
                 ),
             }
         )
@@ -133,8 +130,12 @@ class TestClusterStateMetrics(unittest.TestCase):
                     _step("BackOff", "Warning"), severity="requires_attention"
                 ),
                 "cluster/ClusterOperator/op-a": _entity(
-                    _step("ClusterOperatorDegraded", "Warning",
-                          synthetic=True, confidence="explicit"),
+                    _step(
+                        "ClusterOperatorDegraded",
+                        "Warning",
+                        synthetic=True,
+                        confidence="explicit",
+                    ),
                     severity="requires_attention",
                 ),
             }
@@ -151,8 +152,12 @@ class TestClusterStateMetrics(unittest.TestCase):
         document = _document(
             requires_attention={
                 "cluster/ClusterOperator/op-a": _entity(
-                    _step("ClusterOperatorDegraded", "Warning",
-                          synthetic=True, confidence="explicit"),
+                    _step(
+                        "ClusterOperatorDegraded",
+                        "Warning",
+                        synthetic=True,
+                        confidence="explicit",
+                    ),
                     severity="requires_attention",
                 ),
             }

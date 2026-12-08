@@ -40,6 +40,15 @@ hdbscan = [
     "hdbscan>=0.8.29",
     "numpy>=1.21",
 ]
+# Development / CI tooling. The openshift-ci unit job installs this extra
+# before running `make test` (see the ci-operator config in openshift/release).
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "ruff>=0.6",
+    "pre-commit>=3.5",
+    "build>=1.0",
+]
 all = [
     "intelliaide[export,api,k8s,hdbscan]",
 ]

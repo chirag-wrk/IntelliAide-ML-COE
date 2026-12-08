@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Optional
 
 _TS_FORMATS = [
     "%Y-%m-%dT%H:%M:%SZ",

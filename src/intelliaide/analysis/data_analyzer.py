@@ -24,6 +24,7 @@ def _is_quiet():
 
 try:
     from intelliaide.ml.yaml_classification import classify_critical_fields
+
     ML_CLASSIFIER_AVAILABLE = True
 except (ImportError, Exception) as e:
     ML_CLASSIFIER_AVAILABLE = False
@@ -32,6 +33,7 @@ except (ImportError, Exception) as e:
 
 try:
     from intelliaide.ml.log_classification import analyze_logs as analyze_logs_ml
+
     ML_LOG_CLASSIFICATION_AVAILABLE = True
 except (ImportError, Exception) as e:
     ML_LOG_CLASSIFICATION_AVAILABLE = False

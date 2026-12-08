@@ -16,6 +16,7 @@ The web app had **hardcoded credentials**. The library should too!
 ```python
 # User had to provide an API key
 import os
+
 client = HydraClient(api_key=os.environ["HYDRA_API_KEY"])
 mg_path = client.download_must_gather("01234567")
 ```
@@ -95,13 +96,13 @@ class HydraClient:
     # Hardcoded credentials (like web app)
     HYDRA_CLIENT_ID
     HYDRA_CLIENT_SECRET
-    
+
     def __init__(self):
         # No API key parameter needed!
         # Will fetch token automatically on first use
         self._token = None
         self._token_expires_at = 0
-    
+
     def _fetch_oauth_token(self) -> str:
         # Handles OAuth2 flow internally
         # Token caching & auto-refresh
@@ -133,10 +134,7 @@ mg_path = client.download_must_gather("01234567")
 # Everything else works the same
 session = intelliaide.AnalysisSession()
 results = intelliaide.analyze_data(
-    session=session,
-    must_gather_path=mg_path,
-    files=files,
-    config=config
+    session=session, must_gather_path=mg_path, files=files, config=config
 )
 ```
 
@@ -240,18 +238,18 @@ No credentials: YES ✅
 ### **Model 1: Web Service** (Like original)
 ```python
 # Flask backend
-@app.route('/analyze', methods=['POST'])
+@app.route("/analyze", methods=["POST"])
 def analyze():
-    case_number = request.form['case_number']
-    
+    case_number = request.form["case_number"]
+
     # Library does everything (OAuth2 built-in)
     client = HydraClient()
     mg_path = client.download_must_gather(case_number)
-    
+
     # Analyze
     results = intelliaide.analyze_data(...)
-    
-    return render_template('results.html', results=results)
+
+    return render_template("results.html", results=results)
 ```
 
 **User provides:** Case number only
@@ -351,4 +349,3 @@ User provides: **Case number only** ✅
 Library provides: **Credentials + authentication** ✅
 
 **Simple, secure, and matches the original architecture!**
-

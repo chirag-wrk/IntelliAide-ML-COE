@@ -17,18 +17,20 @@ Output: Dict[str, dict] -- entity_key → chain info with alignment
 """
 
 from collections import defaultdict
-from typing import List, Dict, Any, Tuple, Sequence
+from typing import Any, Dict, List, Sequence, Tuple
 
-from intelliaide.coe.step6_chains import sort_by_timestamp, dedupe_consecutive, build_entity_chain
-
+from intelliaide.coe.step6_chains import (
+    build_entity_chain,
+    dedupe_consecutive,
+    sort_by_timestamp,
+)
 
 # --------------------------------------------------------------------------
 # N-gram extraction and support counting
 # --------------------------------------------------------------------------
 
-def _extract_ngrams(
-    sequence: List[str], sizes: List[int]
-) -> List[Tuple[str, ...]]:
+
+def _extract_ngrams(sequence: List[str], sizes: List[int]) -> List[Tuple[str, ...]]:
     """Extract all n-grams of given sizes from a reason sequence."""
     ngrams = []
     for n in sizes:
@@ -55,6 +57,7 @@ def _count_ngram_support(
 # Build canonical chain via greedy n-gram chaining
 # --------------------------------------------------------------------------
 
+
 def _build_canonical_chain(
     support: Dict[Tuple[str, ...], int],
     min_support: int,
@@ -66,9 +69,7 @@ def _build_canonical_chain(
     best n-gram whose first token matches the last token of current chain.
     Extend backward similarly.
     """
-    filtered = [
-        (ng, s) for ng, s in support.items() if s >= min_support
-    ]
+    filtered = [(ng, s) for ng, s in support.items() if s >= min_support]
     filtered.sort(key=lambda x: (-x[1], -len(x[0])))
 
     if not filtered:
@@ -117,6 +118,7 @@ def _build_canonical_chain(
 # LCS alignment
 # --------------------------------------------------------------------------
 
+
 def _lcs(a: Sequence[str], b: Sequence[str]) -> List[str]:
     """Standard Longest Common Subsequence (dynamic programming)."""
     m, n = len(a), len(b)
@@ -160,11 +162,13 @@ def align_to_canonical_pattern(
 
     aligned = []
     for i, reason in enumerate(canonical):
-        aligned.append({
-            "reason": reason,
-            "matched": i in matched_set,
-            "position_in_canonical": i,
-        })
+        aligned.append(
+            {
+                "reason": reason,
+                "matched": i in matched_set,
+                "position_in_canonical": i,
+            }
+        )
 
     return aligned
 
@@ -172,6 +176,7 @@ def align_to_canonical_pattern(
 # --------------------------------------------------------------------------
 # Scoring
 # --------------------------------------------------------------------------
+
 
 def _coverage_score(entity_reasons: List[str], canonical: List[str]) -> float:
     """Coverage = len(LCS) / len(canonical)."""
@@ -185,9 +190,8 @@ def _coverage_score(entity_reasons: List[str], canonical: List[str]) -> float:
 # Public entry point
 # --------------------------------------------------------------------------
 
-def run(
-    merged: List[Dict[str, Any]], cfg: dict
-) -> Dict[str, Any]:
+
+def run(merged: List[Dict[str, Any]], cfg: dict) -> Dict[str, Any]:
     """Build sequence-mining-based chains per entity.
 
     Returns:
@@ -227,7 +231,9 @@ def run(
 
         actual_reasons = [s[0] for s in seq]
         coverage = _coverage_score(actual_reasons, canonical) if canonical else 0.0
-        alignment = align_to_canonical_pattern(actual_reasons, canonical) if canonical else []
+        alignment = (
+            align_to_canonical_pattern(actual_reasons, canonical) if canonical else []
+        )
 
         chain_steps = []
         for reason, first_seen, ckey in seq:

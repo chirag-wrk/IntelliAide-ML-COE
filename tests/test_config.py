@@ -1,6 +1,6 @@
 """Tests for intelliaide.config.IntelliAideConfig."""
+
 import json
-from pathlib import Path
 
 import pytest
 

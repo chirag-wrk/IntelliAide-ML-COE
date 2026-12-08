@@ -27,12 +27,16 @@ from intelliaide.coe.step0_cluster_state import (
     find_archive_root,
 )
 from intelliaide.coe.step1_parse import parse_cluster_state as step1_cluster_state
-from intelliaide.coe.step1_parse.parse_normalize import run_with_report as step1_run_with_report
+from intelliaide.coe.step1_parse.parse_normalize import (
+    run_with_report as step1_run_with_report,
+)
 from intelliaide.coe.step2_features.feature_engineering import run as step2_run
 from intelliaide.coe.step3_entity.entity_bucket import run as step3_run
 from intelliaide.coe.step5_merge.merge_clusters import run as step5_run
 from intelliaide.coe.step7_combine.combine_outputs import (
     build_entity_namespace_map,
+)
+from intelliaide.coe.step7_combine.combine_outputs import (
     run as step7_run,
 )
 from intelliaide.coe.step8 import report_exports as step8_run
@@ -199,12 +203,8 @@ def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     features = step2_run(events, cfg)
     buckets = step3_run(features, cfg)
 
-    step4_method = (cfg.get("step4_cluster") or {}).get(
-        "method", DEFAULT_STEP4_METHOD
-    )
-    step6_method = (cfg.get("step6_chains") or {}).get(
-        "method", DEFAULT_STEP6_METHOD
-    )
+    step4_method = (cfg.get("step4_cluster") or {}).get("method", DEFAULT_STEP4_METHOD)
+    step6_method = (cfg.get("step6_chains") or {}).get("method", DEFAULT_STEP6_METHOD)
     step4_branch = _load_branch(step4_method, STEP4_BRANCHES, "step4_cluster")
     step6_branch = _load_branch(step6_method, STEP6_BRANCHES, "step6_chains")
 

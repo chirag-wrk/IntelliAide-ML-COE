@@ -1,7 +1,7 @@
 """Shared test fixtures for intelliaide tests."""
+
 import json
 import os
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -141,9 +141,7 @@ def medium_must_gather():
 @pytest.fixture
 def test_config():
     """Test configuration file."""
-    config_path = (
-        Path(__file__).parent / "fixtures" / "configs" / "test_config.json"
-    )
+    config_path = Path(__file__).parent / "fixtures" / "configs" / "test_config.json"
     if not config_path.exists():
         pytest.skip("Test config not created yet")
     return IntelliAideConfig.from_file(config_path)
@@ -178,10 +176,7 @@ def mock_llm_rca():
 def mock_llm_chronology():
     """Mock LLM response for chronology."""
     response_path = (
-        Path(__file__).parent
-        / "fixtures"
-        / "llm_responses"
-        / "chronology_events.json"
+        Path(__file__).parent / "fixtures" / "llm_responses" / "chronology_events.json"
     )
     if not response_path.exists():
         return {"chronology": {"events": []}}

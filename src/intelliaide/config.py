@@ -7,7 +7,7 @@ to all settings. Supports Vertex AI, REST API, and custom gateway LLM providers.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 
 class IntelliAideConfig:
@@ -43,6 +43,7 @@ class IntelliAideConfig:
     def from_defaults(cls) -> "IntelliAideConfig":
         """Load config from the default bundled template."""
         from intelliaide.paths import get_config_path
+
         return cls.from_file(get_config_path())
 
     # -- LLM settings --
@@ -116,14 +117,16 @@ class IntelliAideConfig:
     @property
     def hydra_api_key(self) -> str:
         """Hydra API key for downloading must-gather dumps from Red Hat support cases."""
-        return self.llm_section.get("hydra_api_key", "") or self._data.get("hydra_api_key", "")
+        return self.llm_section.get("hydra_api_key", "") or self._data.get(
+            "hydra_api_key", ""
+        )
 
     @property
     def hydra_api_url(self) -> str:
         """Hydra API endpoint URL."""
         return self.llm_section.get(
             "hydra_api_url",
-            self._data.get("hydra_api_url", "https://api.access.redhat.com/hydra")
+            self._data.get("hydra_api_url", "https://api.access.redhat.com/hydra"),
         )
 
     # -- Agent settings --
@@ -157,4 +160,6 @@ class IntelliAideConfig:
         return self._data.get(key, default)
 
     def __repr__(self) -> str:
-        return f"IntelliAideConfig(model={self.model_id!r}, gateway={self.custom_gateway})"
+        return (
+            f"IntelliAideConfig(model={self.model_id!r}, gateway={self.custom_gateway})"
+        )

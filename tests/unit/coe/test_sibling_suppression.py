@@ -163,4 +163,3 @@ def test_healthy_node_chain_is_normal():
     tier, reasons, _sup = _classify_entity(data, {})
     assert tier == "normal"
     assert reasons == []
-

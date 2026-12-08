@@ -1,4 +1,4 @@
-# IntelliAide
+# IntelliAide-ML-COE
 
 AI-powered Root Cause Analysis for OpenShift must-gather data.
 
@@ -15,6 +15,7 @@ With optional extras:
 ```bash
 pip install intelliaide[export]   # PDF/Word/DAG export
 pip install intelliaide[api]      # FastAPI server
+pip install intelliaide[dev]      # Tests, lint, build (contributors)
 pip install intelliaide[all]      # Everything
 ```
 
@@ -27,11 +28,17 @@ session = intelliaide.AnalysisSession(workspace="/tmp/analysis-001")
 config = intelliaide.IntelliAideConfig.from_file("config.json")
 
 # Full pipeline (LLM)
-result = intelliaide.run(session, user_query="Pod CrashLoopBackOff in namespace X",
-                         must_gather_root="/path/to/must-gather", config=config)
+result = intelliaide.run(
+    session,
+    user_query="Pod CrashLoopBackOff in namespace X",
+    must_gather_root="/path/to/must-gather",
+    config=config,
+)
 
 # Or call stages independently
-files = intelliaide.select_files(session, query="...", must_gather_root="...", config=config)
+files = intelliaide.select_files(
+    session, query="...", must_gather_root="...", config=config
+)
 analysis = intelliaide.ml_compression(session, files=["file1.yaml"], config=config)
 events = intelliaide.chain_of_events(yaml_payload=analysis, log_entries=[])
 rca = intelliaide.perform_rca(session, analysis=analysis, config=config, query="...")
@@ -63,3 +70,15 @@ coe = intelliaide.build_coe_chronology(session, "/path/to/must-gather-or-events.
 | `download_must_gather_from_case` | — | Download must-gather from case number |
 
 Parameter details and copy-paste examples: **§3–§4** in [INTELLIAIDE_TECHNICAL_DOCUMENTATION.md](docs/INTELLIAIDE_TECHNICAL_DOCUMENTATION.md).
+
+## Development
+
+```bash
+make install-dev   # pip install -e ".[dev]" + pre-commit install
+make test          # offline unit suite (the openshift-ci scope)
+make lint          # ruff check + format check
+make build         # wheel + sdist
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull-request workflow (DCO
+sign-off, prow `/lgtm` + `/approve`).

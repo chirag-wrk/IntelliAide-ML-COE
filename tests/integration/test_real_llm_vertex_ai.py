@@ -7,16 +7,19 @@ Run with:
     export GCP_PROJECT_ID="your-project-id"
     pytest tests/integration/test_real_llm_vertex_ai.py -v -m real_llm
 """
-import pytest
-import intelliaide
+
 from pathlib import Path
+
+import intelliaide
 from intelliaide.selection.file_selector import MustGatherFileSelector
 
 
 class TestRealVertexAIIntegration:
     """Test IntelliAide with real Vertex AI LLM."""
 
-    def test_select_files_with_real_vertex_ai(self, session, small_must_gather, vertex_ai_config):
+    def test_select_files_with_real_vertex_ai(
+        self, session, small_must_gather, vertex_ai_config
+    ):
         """Test file selection with REAL Vertex AI LLM.
 
         Validates:
@@ -34,14 +37,14 @@ class TestRealVertexAIIntegration:
 
         result = selector.suggest_files(
             problem_statement="Pod failing with ImagePullBackOff error",
-            must_gather_docs_dir="src/intelliaide/resources/datasource"  # REAL must-gather docs!
+            must_gather_docs_dir="src/intelliaide/resources/datasource",  # REAL must-gather docs!
         )
 
         # Validate response structure
         assert result is not None, "No result from select_files"
         assert isinstance(result, dict), f"Expected dict, got {type(result)}"
 
-        print(f"\n✅ File selection succeeded")
+        print("\n✅ File selection succeeded")
         print(f"   Response keys: {list(result.keys())}")
 
         if "suggested_files" in result:
@@ -53,10 +56,13 @@ class TestRealVertexAIIntegration:
             print(f"   Reasoning: {result['reasoning'][:200]}...")
 
         # Basic validations
-        assert "suggested_files" in result or "reasoning" in result, \
+        assert "suggested_files" in result or "reasoning" in result, (
             f"Response missing expected keys. Got: {list(result.keys())}"
+        )
 
-    def test_analyze_data_with_vertex_ai(self, session, small_must_gather, vertex_ai_config):
+    def test_analyze_data_with_vertex_ai(
+        self, session, small_must_gather, vertex_ai_config
+    ):
         """Test data analysis with Vertex AI config.
 
         Note: analyze_data uses ML (Drain3), not LLM, so this validates
@@ -71,16 +77,18 @@ class TestRealVertexAIIntegration:
         result = intelliaide.analyze_data(
             session=session,
             files=file_paths,
-            config=vertex_ai_config  # Use Vertex config
+            config=vertex_ai_config,  # Use Vertex config
         )
 
         assert result is not None
         assert "data" in result or "analyzed_files" in result
 
-        print(f"✅ Data analysis succeeded with Vertex AI config")
+        print("✅ Data analysis succeeded with Vertex AI config")
         print(f"   Files analyzed: {len(file_paths)}")
 
-    def test_perform_rca_with_real_vertex_ai(self, session, small_must_gather, vertex_ai_config):
+    def test_perform_rca_with_real_vertex_ai(
+        self, session, small_must_gather, vertex_ai_config
+    ):
         """Test RCA generation with REAL Vertex AI LLM.
 
         This is the critical test - RCA calls the real LLM to generate
@@ -95,25 +103,25 @@ class TestRealVertexAIIntegration:
 
         print(f"   Analyzing {len(file_paths)} files...")
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=vertex_ai_config
+            session=session, files=file_paths, config=vertex_ai_config
         )
 
         # Then generate RCA with real LLM
-        print(f"   Calling real Vertex AI for RCA...")
+        print("   Calling real Vertex AI for RCA...")
         result = intelliaide.perform_rca(
             session=session,
             analysis=analysis,
             config=vertex_ai_config,
-            query="Why are the pods in this cluster failing? Provide root cause analysis."
+            query="Why are the pods in this cluster failing? Provide root cause analysis.",
         )
 
         assert result is not None, "RCA returned None"
 
-        print(f"\n✅ RCA generation succeeded with real Vertex AI")
+        print("\n✅ RCA generation succeeded with real Vertex AI")
         print(f"   Result type: {type(result)}")
-        print(f"   Result keys: {list(result.keys()) if isinstance(result, dict) else 'list'}")
+        print(
+            f"   Result keys: {list(result.keys()) if isinstance(result, dict) else 'list'}"
+        )
 
         if isinstance(result, dict):
             if "root_cause" in result:
@@ -121,7 +129,9 @@ class TestRealVertexAIIntegration:
             if "recommendations" in result:
                 print(f"   Recommendations: {len(result['recommendations'])} items")
 
-    def test_chain_of_events_doesnt_need_llm(self, session, small_must_gather, vertex_ai_config):
+    def test_chain_of_events_doesnt_need_llm(
+        self, session, small_must_gather, vertex_ai_config
+    ):
         """Test that chain_of_events works without LLM calls.
 
         This validates that even with Vertex AI config, chain_of_events
@@ -134,19 +144,17 @@ class TestRealVertexAIIntegration:
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=vertex_ai_config
+            session=session, files=file_paths, config=vertex_ai_config
         )
 
         result = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         assert isinstance(result, list), f"Expected list, got {type(result)}"
 
-        print(f"✅ Chronology built without LLM call")
+        print("✅ Chronology built without LLM call")
         print(f"   Events: {len(result)}")
 
 
@@ -157,21 +165,23 @@ class TestVertexAIErrorHandling:
         """Test error handling with invalid project ID."""
         print("\n[REAL LLM] Testing error handling with invalid project ID...")
 
-        bad_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://us-central1-aiplatform.googleapis.com/v1/projects/invalid-project-id/locations/us-central1/publishers/anthropic/models/claude-3-5-sonnet@20241022:rawPredict",
-                "custom_gateway": True,
-                "auth_type": "gcloud",
-                "model_id": "claude-3-5-sonnet@20241022"
+        bad_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://us-central1-aiplatform.googleapis.com/v1/projects/invalid-project-id/locations/us-central1/publishers/anthropic/models/claude-3-5-sonnet@20241022:rawPredict",
+                    "custom_gateway": True,
+                    "auth_type": "gcloud",
+                    "model_id": "claude-3-5-sonnet@20241022",
+                }
             }
-        })
+        )
 
         try:
             result = intelliaide.select_files(
                 session=session,
                 query="Test",
                 must_gather_root=small_must_gather,
-                config=bad_config
+                config=bad_config,
             )
 
             # If it doesn't crash, check error handling
@@ -188,14 +198,16 @@ class TestVertexAIErrorHandling:
         """Test error when gcloud credentials missing."""
         print("\n[REAL LLM] Testing error handling with missing credentials...")
 
-        config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://us-central1-aiplatform.googleapis.com/v1/projects/test/locations/us-central1/publishers/anthropic/models/claude-3-5-sonnet@20241022:rawPredict",
-                "custom_gateway": True,
-                "auth_type": "gcloud",
-                "model_id": "claude-3-5-sonnet@20241022"
+        config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://us-central1-aiplatform.googleapis.com/v1/projects/test/locations/us-central1/publishers/anthropic/models/claude-3-5-sonnet@20241022:rawPredict",
+                    "custom_gateway": True,
+                    "auth_type": "gcloud",
+                    "model_id": "claude-3-5-sonnet@20241022",
+                }
             }
-        })
+        )
 
         try:
             # This should fail if gcloud not authenticated
@@ -203,14 +215,14 @@ class TestVertexAIErrorHandling:
                 session=session,
                 query="Test",
                 must_gather_root=small_must_gather,
-                config=config
+                config=config,
             )
 
             # Error handling occurred
             if "error" in result:
                 print(f"✅ Auth error handled: {result['error'][:100]}")
             else:
-                print(f"⚠️  No auth error (gcloud might be set up)")
+                print("⚠️  No auth error (gcloud might be set up)")
 
         except RuntimeError as e:
             if "gcloud" in str(e).lower() or "credentials" in str(e).lower():
@@ -235,19 +247,17 @@ class TestVertexAIResponseQuality:
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=vertex_ai_config
+            session=session, files=file_paths, config=vertex_ai_config
         )
 
         result = intelliaide.perform_rca(
             session=session,
             analysis=analysis,
             config=vertex_ai_config,
-            query="What is the root cause of pod failures?"
+            query="What is the root cause of pod failures?",
         )
 
-        print(f"\n✅ RCA Generated:")
+        print("\n✅ RCA Generated:")
 
         if isinstance(result, dict):
             for key, value in result.items():
@@ -261,7 +271,9 @@ class TestVertexAIResponseQuality:
             print(f"   Type: {type(result)}")
             print(f"   Content: {str(result)[:300]}...")
 
-    def test_file_selection_suggestions_reasonable(self, session, small_must_gather, vertex_ai_config):
+    def test_file_selection_suggestions_reasonable(
+        self, session, small_must_gather, vertex_ai_config
+    ):
         """Test that file selection suggestions make sense.
 
         Validates the LLM understands must-gather structure and
@@ -273,10 +285,10 @@ class TestVertexAIResponseQuality:
             session=session,
             query="Pod with CrashLoopBackOff",
             must_gather_root=small_must_gather,
-            config=vertex_ai_config
+            config=vertex_ai_config,
         )
 
-        print(f"\n✅ File Selection Suggestions:")
+        print("\n✅ File Selection Suggestions:")
 
         if "suggested_files" in result and result["suggested_files"]:
             print(f"   Total suggestions: {len(result['suggested_files'])}")
@@ -288,7 +300,7 @@ class TestVertexAIResponseQuality:
 
             print(f"\n   Reasoning: {result.get('reasoning', 'N/A')[:200]}...")
         else:
-            print(f"   No suggestions generated (check LLM response)")
+            print("   No suggestions generated (check LLM response)")
 
 
 class TestVertexAITokenUsage:
@@ -302,13 +314,13 @@ class TestVertexAITokenUsage:
             session=session,
             query="Pod failures",
             must_gather_root=small_must_gather,
-            config=vertex_ai_config
+            config=vertex_ai_config,
         )
 
         input_tokens = result.get("input_tokens", 0)
         output_tokens = result.get("output_tokens", 0)
 
-        print(f"\n✅ Token Usage:")
+        print("\n✅ Token Usage:")
         print(f"   Input tokens: {input_tokens}")
         print(f"   Output tokens: {output_tokens}")
         print(f"   Total: {input_tokens + output_tokens}")

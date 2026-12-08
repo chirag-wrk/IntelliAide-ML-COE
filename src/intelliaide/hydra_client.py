@@ -5,20 +5,20 @@ Uses Red Hat OAuth2 client credentials from the environment.
 Set HYDRA_CLIENT_ID and HYDRA_CLIENT_SECRET. Do not store them in source.
 """
 
-import os
 import base64
-import json
+import os
 import re
 import tarfile
 import tempfile
-from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
+
 import requests
 
 
 class HydraAPIError(Exception):
     """Error communicating with Hydra API."""
+
     pass
 
 
@@ -59,14 +59,22 @@ class HydraClient:
         """
         self.api_url = api_url or "https://access.redhat.com/hydra/rest/cases"
         self.attachments_url = "https://attachments.access.redhat.com/hydra/rest/cases"
-        self.client_id = client_id if client_id is not None else os.environ.get("HYDRA_CLIENT_ID", "")
+        self.client_id = (
+            client_id
+            if client_id is not None
+            else os.environ.get("HYDRA_CLIENT_ID", "")
+        )
         self.client_secret = (
-            client_secret if client_secret is not None else os.environ.get("HYDRA_CLIENT_SECRET", "")
+            client_secret
+            if client_secret is not None
+            else os.environ.get("HYDRA_CLIENT_SECRET", "")
         )
         self._token = None
         self._token_expires_at = 0
 
-    def download_must_gather(self, case_number: str, output_dir: Optional[str] = None) -> str:
+    def download_must_gather(
+        self, case_number: str, output_dir: Optional[str] = None
+    ) -> str:
         """Download must-gather dump for a given case number.
 
         Parameters
@@ -101,17 +109,25 @@ class HydraClient:
         must_gather_attachment = self._find_must_gather_attachment(attachments)
 
         if not must_gather_attachment:
-            raise HydraAPIError(f"No must-gather attachment found for case {case_number}")
+            raise HydraAPIError(
+                f"No must-gather attachment found for case {case_number}"
+            )
 
         # Step 3: Download attachment
-        attachment_id = must_gather_attachment.get("uuid") or must_gather_attachment.get("id")
-        download_url = must_gather_attachment.get("download_url") or \
-                       f"{self.attachments_url}/{case_number}/attachments/{attachment_id}"
+        attachment_id = must_gather_attachment.get(
+            "uuid"
+        ) or must_gather_attachment.get("id")
+        download_url = (
+            must_gather_attachment.get("download_url")
+            or f"{self.attachments_url}/{case_number}/attachments/{attachment_id}"
+        )
 
         tarball_path = self._download_attachment(download_url, case_number)
 
         # Step 4: Extract tarball
-        extract_dir = output_dir or tempfile.mkdtemp(prefix=f"must-gather-{case_number}-")
+        extract_dir = output_dir or tempfile.mkdtemp(
+            prefix=f"must-gather-{case_number}-"
+        )
         self._extract_tarball(tarball_path, extract_dir)
 
         print(f"[Hydra API] ✅ Must-gather extracted to: {extract_dir}")
@@ -137,10 +153,12 @@ class HydraClient:
 
         print("[Hydra OAuth] Fetching access token from Red Hat SSO...")
 
-        body = urlencode({
-            "grant_type": "client_credentials",
-            "scope": "api.customer_case_management",
-        }).encode("utf-8")
+        body = urlencode(
+            {
+                "grant_type": "client_credentials",
+                "scope": "api.customer_case_management",
+            }
+        ).encode("utf-8")
 
         credentials = f"{self.client_id}:{self.client_secret}"
         b64_creds = base64.b64encode(credentials.encode("utf-8")).decode("ascii")
@@ -151,7 +169,9 @@ class HydraClient:
         }
 
         try:
-            response = requests.post(self.SSO_TOKEN_URL, data=body, headers=headers, timeout=30)
+            response = requests.post(
+                self.SSO_TOKEN_URL, data=body, headers=headers, timeout=30
+            )
             response.raise_for_status()
 
             token_data = response.json()
@@ -159,7 +179,10 @@ class HydraClient:
             expires_in = token_data.get("expires_in", 3600)
 
             import time
-            self._token_expires_at = time.time() + (expires_in - 60)  # Refresh before expiry
+
+            self._token_expires_at = time.time() + (
+                expires_in - 60
+            )  # Refresh before expiry
 
             print(f"[Hydra OAuth] ✓ Token acquired (expires in {expires_in}s)")
             return self._token
@@ -173,10 +196,7 @@ class HydraClient:
 
         # ✅ Base URL already includes /rest/cases, just append case_number and /attachments
         url = f"{self.api_url}/{case_number}/attachments"
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json"
-        }
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
         try:
             response = requests.get(url, headers=headers, timeout=30)
@@ -192,7 +212,9 @@ class HydraClient:
                 return []
 
         except Exception as e:
-            raise HydraAPIError(f"Failed to get attachments for case {case_number}: {e}")
+            raise HydraAPIError(
+                f"Failed to get attachments for case {case_number}: {e}"
+            )
 
     def _find_must_gather_attachment(self, attachments: list) -> Optional[dict]:
         """Find must-gather attachment using same logic as web app.
@@ -232,16 +254,13 @@ class HydraClient:
 
             # Save to temp file
             temp_file = tempfile.NamedTemporaryFile(
-                delete=False,
-                suffix=".tar.gz",
-                prefix=f"must-gather-{case_number}-"
+                delete=False, suffix=".tar.gz", prefix=f"must-gather-{case_number}-"
             )
 
             # Download in chunks
-            total_size = int(response.headers.get('content-length', 0))
             downloaded = 0
 
-            with open(temp_file.name, 'wb') as f:
+            with open(temp_file.name, "wb") as f:
                 for chunk in response.iter_content(chunk_size=8192):
                     if chunk:
                         f.write(chunk)
@@ -252,7 +271,9 @@ class HydraClient:
                             mb = downloaded / (1024 * 1024)
                             print(f"[Hydra API] Downloaded {mb:.1f} MB...")
 
-            print(f"[Hydra API] ✅ Download complete: {downloaded / (1024*1024):.1f} MB")
+            print(
+                f"[Hydra API] ✅ Download complete: {downloaded / (1024 * 1024):.1f} MB"
+            )
             return temp_file.name
 
         except requests.RequestException as e:
@@ -265,13 +286,13 @@ class HydraClient:
 
             os.makedirs(extract_dir, exist_ok=True)
 
-            with tarfile.open(tarball_path, 'r:*') as tar:
+            with tarfile.open(tarball_path, "r:*") as tar:
                 tar.extractall(path=extract_dir)
 
             # Clean up tarball
             os.remove(tarball_path)
 
-            print(f"[Hydra API] ✅ Extraction complete")
+            print("[Hydra API] ✅ Extraction complete")
 
         except (tarfile.TarError, OSError) as e:
             raise HydraAPIError(f"Failed to extract tarball: {e}")
@@ -281,7 +302,7 @@ def download_must_gather_from_case(
     case_number: str,
     hydra_api_key: Optional[str] = None,
     hydra_api_url: Optional[str] = None,
-    output_dir: Optional[str] = None
+    output_dir: Optional[str] = None,
 ) -> str:
     """Download must-gather dump from Hydra API given case number.
 

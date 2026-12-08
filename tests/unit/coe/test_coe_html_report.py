@@ -1,6 +1,5 @@
 """Tests for intelliaide.coe.step8.html_report."""
 
-import copy
 import json
 import tempfile
 import unittest

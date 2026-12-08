@@ -45,7 +45,9 @@ def test_build_coe_chronology_sample_events(session, fixtures_coe_dir):
         on_disk = json.load(f)
     assert on_disk == result["data"]
 
-    ra_on_disk = json.loads(Path(result["ra_pods_output_path"]).read_text(encoding="utf-8"))
+    ra_on_disk = json.loads(
+        Path(result["ra_pods_output_path"]).read_text(encoding="utf-8")
+    )
     assert ra_on_disk == result["ra_pods_data"]
     # Step 2 emits namespaced keys ("default/Pod/name#novuid"), so the slice
     # is checked on the parsed Kind segment rather than a "Pod/" prefix.
@@ -71,7 +73,9 @@ def test_build_coe_chronology_export_flags_off(session, fixtures_coe_dir):
 
 
 def test_build_coe_chronology_minimal_mg(session, tmp_path):
-    sample = Path(__file__).resolve().parents[2] / "fixtures" / "coe" / "sample_events.yaml"
+    sample = (
+        Path(__file__).resolve().parents[2] / "fixtures" / "coe" / "sample_events.yaml"
+    )
     mg = tmp_path / "mg"
     events = mg / "namespaces" / "ns" / "core" / "events.yaml"
     events.parent.mkdir(parents=True)

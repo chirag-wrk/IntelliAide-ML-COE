@@ -1,14 +1,19 @@
 """Integration tests for complete E2E workflows"""
-import pytest
-import intelliaide
-from pathlib import Path
+
 import time
+from pathlib import Path
+
+import pytest
+
+import intelliaide
 
 
 class TestCompleteWorkflow:
     """Test complete analysis pipelines from start to finish."""
 
-    def test_full_pipeline_small_must_gather(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_full_pipeline_small_must_gather(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Complete workflow: select → analyze → chronology → RCA on small fixture."""
         mg_path = Path(small_must_gather)
 
@@ -18,7 +23,7 @@ class TestCompleteWorkflow:
             session=session,
             query="Pod failures with ImagePullBackOff",
             must_gather_root=small_must_gather,
-            config=test_config
+            config=test_config,
         )
         assert selected is not None
         print(f"✅ Selected files: {len(selected)} results")
@@ -30,19 +35,17 @@ class TestCompleteWorkflow:
         files = [str(f.relative_to(mg_path)) for f in yaml_files + log_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
-        assert 'data' in analysis
+        assert "data" in analysis
         print(f"✅ Analyzed {len(files)} files")
 
         # Step 3: Chain of Events
         print("[Step 3] Building chronology...")
         events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         assert events is not None
         assert isinstance(events, list)
@@ -54,14 +57,16 @@ class TestCompleteWorkflow:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why are pods failing with ImagePullBackOff?"
+            query="Why are pods failing with ImagePullBackOff?",
         )
         assert rca is not None
         print(f"✅ Generated RCA, type: {type(rca)}")
 
         print("\n✅ COMPLETE WORKFLOW PASSED (small must-gather)")
 
-    def test_full_pipeline_production_data(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_full_pipeline_production_data(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Complete workflow with production-like dataset."""
         mg_path = Path(small_must_gather)
 
@@ -74,16 +79,14 @@ class TestCompleteWorkflow:
         # Analyze
         print(f"Analyzing {len(files)} production-like files...")
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
 
         # Chronology
         events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         assert isinstance(events, list)
 
@@ -92,13 +95,15 @@ class TestCompleteWorkflow:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="What are the root causes of the cluster issues?"
+            query="What are the root causes of the cluster issues?",
         )
         assert rca is not None
 
         print(f"✅ Production workflow complete (analyzed {len(files)} files)")
 
-    def test_workflow_with_node_focus(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_workflow_with_node_focus(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Complete workflow focused on node issues."""
         mg_path = Path(small_must_gather)
 
@@ -111,17 +116,15 @@ class TestCompleteWorkflow:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
         print(f"Analyzed {len(node_files)} nodes + {len(pod_files)} pods")
 
         # Chronology
         events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         assert isinstance(events, list)
 
@@ -130,20 +133,26 @@ class TestCompleteWorkflow:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why is the node showing NotReady status?"
+            query="Why is the node showing NotReady status?",
         )
         assert rca is not None
 
-        print(f"✅ Node-focused workflow complete")
+        print("✅ Node-focused workflow complete")
 
-    def test_workflow_with_operator_focus(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_workflow_with_operator_focus(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Complete workflow focused on operator issues."""
         mg_path = Path(small_must_gather)
 
         print("\n[Operator-Focused Workflow] Starting...")
 
         # Get operator and pod files
-        operator_files = list(mg_path.glob("cluster-scoped-resources/operators.coreos.com/clusteroperators/*.yaml"))
+        operator_files = list(
+            mg_path.glob(
+                "cluster-scoped-resources/operators.coreos.com/clusteroperators/*.yaml"
+            )
+        )
         pod_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
         files = [str(f.relative_to(mg_path)) for f in operator_files + pod_files]
 
@@ -152,16 +161,14 @@ class TestCompleteWorkflow:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
@@ -169,27 +176,31 @@ class TestCompleteWorkflow:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why is the operator degraded?"
+            query="Why is the operator degraded?",
         )
         assert rca is not None
 
-        print(f"✅ Operator-focused workflow complete")
+        print("✅ Operator-focused workflow complete")
 
 
 class TestMultiProviderWorkflows:
     """Test complete workflows with different LLM providers."""
 
-    def test_workflow_with_anthropic_provider(self, session, small_must_gather, mock_llm_api):
+    def test_workflow_with_anthropic_provider(
+        self, session, small_must_gather, mock_llm_api
+    ):
         """Complete workflow using Anthropic provider."""
         print("\n[Anthropic Provider Workflow] Starting...")
 
-        anthropic_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api.anthropic.com",
-                "api_key": "sk-test-key",
-                "model_id": "claude-sonnet"
+        anthropic_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api.anthropic.com",
+                    "api_key": "sk-test-key",
+                    "model_id": "claude-sonnet",
+                }
             }
-        })
+        )
 
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
@@ -197,16 +208,14 @@ class TestMultiProviderWorkflows:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=anthropic_config
+            session=session, files=files, config=anthropic_config
         )
         assert analysis is not None
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
@@ -214,24 +223,28 @@ class TestMultiProviderWorkflows:
             session=session,
             analysis=analysis,
             config=anthropic_config,
-            query="What caused the pod failures?"
+            query="What caused the pod failures?",
         )
         assert rca is not None
 
-        print(f"✅ Anthropic workflow complete")
+        print("✅ Anthropic workflow complete")
 
-    def test_workflow_with_rest_provider(self, session, small_must_gather, mock_llm_api):
+    def test_workflow_with_rest_provider(
+        self, session, small_must_gather, mock_llm_api
+    ):
         """Complete workflow using REST provider."""
         print("\n[REST Provider Workflow] Starting...")
 
-        rest_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://custom-llm.example.com",
-                "api_key": "custom-key",
-                "model_id": "custom-model",
-                "endpoint_pattern": "{api_url}/v1/messages"
+        rest_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://custom-llm.example.com",
+                    "api_key": "custom-key",
+                    "model_id": "custom-model",
+                    "endpoint_pattern": "{api_url}/v1/messages",
+                }
             }
-        })
+        )
 
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
@@ -239,16 +252,14 @@ class TestMultiProviderWorkflows:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=rest_config
+            session=session, files=files, config=rest_config
         )
         assert analysis is not None
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
@@ -256,23 +267,27 @@ class TestMultiProviderWorkflows:
             session=session,
             analysis=analysis,
             config=rest_config,
-            query="What are the issues?"
+            query="What are the issues?",
         )
         assert rca is not None
 
-        print(f"✅ REST provider workflow complete")
+        print("✅ REST provider workflow complete")
 
-    def test_workflow_with_custom_gateway(self, session, small_must_gather, mock_llm_api):
+    def test_workflow_with_custom_gateway(
+        self, session, small_must_gather, mock_llm_api
+    ):
         """Complete workflow using custom gateway provider."""
         print("\n[Custom Gateway Workflow] Starting...")
 
-        gateway_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://gateway.internal.example.com",
-                "model_id": "internal-model",
-                "custom_gateway": True
+        gateway_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://gateway.internal.example.com",
+                    "model_id": "internal-model",
+                    "custom_gateway": True,
+                }
             }
-        })
+        )
 
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
@@ -280,16 +295,14 @@ class TestMultiProviderWorkflows:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=gateway_config
+            session=session, files=files, config=gateway_config
         )
         assert analysis is not None
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
@@ -297,17 +310,19 @@ class TestMultiProviderWorkflows:
             session=session,
             analysis=analysis,
             config=gateway_config,
-            query="Analyze the cluster state"
+            query="Analyze the cluster state",
         )
         assert rca is not None
 
-        print(f"✅ Custom gateway workflow complete")
+        print("✅ Custom gateway workflow complete")
 
 
 class TestWorkflowEdgeCases:
     """Test edge cases and error handling in workflows."""
 
-    def test_workflow_with_minimal_files(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_workflow_with_minimal_files(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Workflow with minimal file set."""
         print("\n[Minimal Files Workflow] Starting...")
 
@@ -317,16 +332,13 @@ class TestWorkflowEdgeCases:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
         assert analysis is not None
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=[]
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}), log_entries=[]
         )
 
         # RCA
@@ -334,13 +346,15 @@ class TestWorkflowEdgeCases:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="What is wrong?"
+            query="What is wrong?",
         )
         assert rca is not None
 
-        print(f"✅ Minimal workflow complete (1 file)")
+        print("✅ Minimal workflow complete (1 file)")
 
-    def test_workflow_with_large_file_set(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_workflow_with_large_file_set(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Workflow with larger file set."""
         print("\n[Large File Set Workflow] Starting...")
 
@@ -350,16 +364,14 @@ class TestWorkflowEdgeCases:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
         assert analysis is not None
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
@@ -367,7 +379,7 @@ class TestWorkflowEdgeCases:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Comprehensive cluster analysis"
+            query="Comprehensive cluster analysis",
         )
         assert rca is not None
 
@@ -377,7 +389,9 @@ class TestWorkflowEdgeCases:
 class TestWorkflowPerformance:
     """Test performance and efficiency of complete workflows."""
 
-    def test_workflow_execution_time(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_workflow_execution_time(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Complete workflow executes in reasonable time."""
         print("\n[Performance Test] Timing complete workflow...")
 
@@ -389,15 +403,13 @@ class TestWorkflowPerformance:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
@@ -405,7 +417,7 @@ class TestWorkflowPerformance:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Quick performance test"
+            query="Quick performance test",
         )
 
         elapsed = time.time() - start_time
@@ -418,7 +430,9 @@ class TestWorkflowPerformance:
 
         print(f"✅ Performance acceptable ({elapsed:.2f}s)")
 
-    def test_workflow_with_multiple_queries(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_workflow_with_multiple_queries(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Reuse analysis for multiple queries efficiently."""
         print("\n[Multiple Queries Test] Starting...")
 
@@ -428,9 +442,7 @@ class TestWorkflowPerformance:
 
         # Single analysis
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
         print(f"Analyzed {len(files)} files once")
@@ -440,7 +452,7 @@ class TestWorkflowPerformance:
             "Why are pods failing?",
             "What containers are crashing?",
             "Are there resource issues?",
-            "List all errors in chronological order"
+            "List all errors in chronological order",
         ]
 
         start_time = time.time()
@@ -448,10 +460,7 @@ class TestWorkflowPerformance:
 
         for query in queries:
             rca = intelliaide.perform_rca(
-                session=session,
-                analysis=analysis,
-                config=test_config,
-                query=query
+                session=session, analysis=analysis, config=test_config, query=query
             )
             results.append(rca)
             assert rca is not None
@@ -459,7 +468,7 @@ class TestWorkflowPerformance:
         elapsed = time.time() - start_time
 
         print(f"✅ {len(queries)} queries completed in {elapsed:.2f}s")
-        print(f"✅ Average time per query: {elapsed/len(queries):.2f}s")
+        print(f"✅ Average time per query: {elapsed / len(queries):.2f}s")
 
 
 class TestRealProductionData:
@@ -475,7 +484,9 @@ class TestRealProductionData:
     4. Generate RCA identifying image pull failures as root cause
     """
 
-    def test_full_workflow_real_production_dump(self, session, test_config, medium_must_gather, mock_llm_api):
+    def test_full_workflow_real_production_dump(
+        self, session, test_config, medium_must_gather, mock_llm_api
+    ):
         """Complete workflow on real production must-gather (3099 files).
 
         Problem: Pods failing with ImagePullBackOff in production cluster.
@@ -500,9 +511,7 @@ class TestRealProductionData:
         # Step 1: Analyze real production data
         print("[Real Data] Analyzing pod specifications and status...")
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
         print(f"✅ Analyzed {len(files)} REAL production pod files")
@@ -510,8 +519,8 @@ class TestRealProductionData:
         # Step 2: Build chronology from real data
         print("[Real Data] Building chronology of failure events...")
         events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         assert isinstance(events, list)
         print(f"✅ Built chronology with {len(events)} events from REAL data")
@@ -522,17 +531,19 @@ class TestRealProductionData:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Why are pods in the production cluster failing with ImagePullBackOff errors? Identify the root cause."
+            query="Why are pods in the production cluster failing with ImagePullBackOff errors? Identify the root cause.",
         )
         assert rca is not None
         print(f"✅ Generated RCA from {len(files)} REAL production files")
-        print(f"   RCA identified root cause from actual cluster failure data")
+        print("   RCA identified root cause from actual cluster failure data")
 
-        print(f"\n✅ REAL PRODUCTION DATA WORKFLOW COMPLETE")
-        print(f"   Problem State: Pod ImagePullBackOff failures")
-        print(f"   Solution: RCA successfully generated")
+        print("\n✅ REAL PRODUCTION DATA WORKFLOW COMPLETE")
+        print("   Problem State: Pod ImagePullBackOff failures")
+        print("   Solution: RCA successfully generated")
 
-    def test_workflow_with_real_logs_and_events(self, session, test_config, medium_must_gather, mock_llm_api):
+    def test_workflow_with_real_logs_and_events(
+        self, session, test_config, medium_must_gather, mock_llm_api
+    ):
         """Workflow with real logs and events from production.
 
         Problem: Pod failures with supporting log evidence
@@ -553,21 +564,21 @@ class TestRealProductionData:
             pytest.skip("No files found in production must-gather")
 
         files = [str(f.relative_to(mg_path)) for f in yaml_files + log_files]
-        print(f"Real data: {len(yaml_files)} pod specs + {len(log_files)} container logs")
+        print(
+            f"Real data: {len(yaml_files)} pod specs + {len(log_files)} container logs"
+        )
 
         # Analyze real data with logs
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=files,
-            config=test_config
+            session=session, files=files, config=test_config
         )
         assert analysis is not None
-        print(f"✅ Analyzed pod specs and container logs")
+        print("✅ Analyzed pod specs and container logs")
 
         # Chronology with real logs - timeline of failure
         events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         assert isinstance(events, list)
         print(f"✅ Built chronology from REAL logs: {len(events)} timestamped events")
@@ -577,21 +588,25 @@ class TestRealProductionData:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Based on pod specs and container logs, what caused the ImagePullBackOff failures?"
+            query="Based on pod specs and container logs, what caused the ImagePullBackOff failures?",
         )
         assert rca is not None
-        print(f"✅ RCA generated with container log evidence")
+        print("✅ RCA generated with container log evidence")
 
-        print(f"\n✅ Real data workflow with LOGS complete")
+        print("\n✅ Real data workflow with LOGS complete")
         print(f"   Found {len(log_files)} container logs as evidence")
 
-    def test_workflow_real_data_multiple_providers(self, session, medium_must_gather, mock_llm_api):
+    def test_workflow_real_data_multiple_providers(
+        self, session, medium_must_gather, mock_llm_api
+    ):
         """Same workflow on real data with different providers.
 
         Problem: Pod failures in production - same RCA with different LLM backends
         Expected: All providers successfully analyze the same real cluster failure
         """
-        print("\n[REAL DATA - MULTI-PROVIDER] Testing multiple providers on production dump...")
+        print(
+            "\n[REAL DATA - MULTI-PROVIDER] Testing multiple providers on production dump..."
+        )
         print("Problem Statement: Pod ImagePullBackOff failures in real cluster")
         print("Validation: All LLM providers can analyze the same failure")
 
@@ -605,21 +620,27 @@ class TestRealProductionData:
         print(f"Real data: {len(files)} pod files from failed cluster")
 
         providers = [
-            ("anthropic", {
-                "claude": {
-                    "api_url": "https://api.anthropic.com",
-                    "api_key": "test-key",
-                    "model_id": "claude-sonnet"
-                }
-            }),
-            ("rest", {
-                "claude": {
-                    "api_url": "https://api.example.com",
-                    "api_key": "test-key",
-                    "model_id": "model",
-                    "endpoint_pattern": "{api_url}/v1"
-                }
-            })
+            (
+                "anthropic",
+                {
+                    "claude": {
+                        "api_url": "https://api.anthropic.com",
+                        "api_key": "test-key",
+                        "model_id": "claude-sonnet",
+                    }
+                },
+            ),
+            (
+                "rest",
+                {
+                    "claude": {
+                        "api_url": "https://api.example.com",
+                        "api_key": "test-key",
+                        "model_id": "model",
+                        "endpoint_pattern": "{api_url}/v1",
+                    }
+                },
+            ),
         ]
 
         for provider_name, config_dict in providers:
@@ -628,16 +649,14 @@ class TestRealProductionData:
 
             # Analyze with real data
             analysis = intelliaide.analyze_data(
-                session=session,
-                files=files,
-                config=config
+                session=session, files=files, config=config
             )
             assert analysis is not None
 
             # Chronology from real data
-            events = intelliaide.chain_of_events(
-                yaml_payload=analysis.get('data', {}),
-                log_entries=analysis.get('log_entries', [])
+            intelliaide.chain_of_events(
+                yaml_payload=analysis.get("data", {}),
+                log_entries=analysis.get("log_entries", []),
             )
 
             # RCA from real data - problem statement specific
@@ -645,18 +664,20 @@ class TestRealProductionData:
                 session=session,
                 analysis=analysis,
                 config=config,
-                query="Identify why pods are failing with ImagePullBackOff in this production cluster"
+                query="Identify why pods are failing with ImagePullBackOff in this production cluster",
             )
             assert rca is not None
             print(f"  ✅ {provider_name}: RCA generated for real pod failures")
 
-        print(f"\n✅ All providers successfully analyzed REAL production pod failures")
+        print("\n✅ All providers successfully analyzed REAL production pod failures")
 
 
 class TestWorkflowConsistency:
     """Test consistency and data flow through workflows."""
 
-    def test_session_state_consistency(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_session_state_consistency(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Session maintains consistent state throughout workflow."""
         print("\n[Session Consistency Test] Starting...")
 
@@ -666,9 +687,7 @@ class TestWorkflowConsistency:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         # Check session state after analysis
@@ -676,26 +695,25 @@ class TestWorkflowConsistency:
         print(f"Session workspace: {session.workspace}")
 
         # Chronology
-        events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+        intelliaide.chain_of_events(
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         # RCA
-        rca = intelliaide.perform_rca(
-            session=session,
-            analysis=analysis,
-            config=test_config,
-            query="Final RCA"
+        intelliaide.perform_rca(
+            session=session, analysis=analysis, config=test_config, query="Final RCA"
         )
 
         # Session should still be valid
         assert session.session_id is not None
         print(f"Session {session.session_id} maintained throughout workflow")
 
-        print(f"✅ Session state consistent")
+        print("✅ Session state consistent")
 
-    def test_data_flow_integrity(self, session, test_config, small_must_gather, mock_llm_api):
+    def test_data_flow_integrity(
+        self, session, test_config, small_must_gather, mock_llm_api
+    ):
         """Data flows correctly through all pipeline stages."""
         print("\n[Data Flow Integrity Test] Starting...")
 
@@ -707,18 +725,16 @@ class TestWorkflowConsistency:
 
         # Analyze
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
         print(f"After analysis: {len(analysis)} keys in result")
-        assert 'data' in analysis
-        assert isinstance(analysis['data'], dict)
+        assert "data" in analysis
+        assert isinstance(analysis["data"], dict)
 
         # Chronology
         events = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         print(f"Chronology: {len(events)} events extracted")
         assert isinstance(events, list)
@@ -728,9 +744,9 @@ class TestWorkflowConsistency:
             session=session,
             analysis=analysis,
             config=test_config,
-            query="Data integrity test"
+            query="Data integrity test",
         )
         print(f"RCA: generated successfully, type={type(rca)}")
         assert rca is not None
 
-        print(f"✅ Data flows correctly through pipeline")
+        print("✅ Data flows correctly through pipeline")
