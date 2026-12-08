@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Dict, List
 
 _NODE_NAME_RE = re.compile(
     r"(?:node\s+)?(\S+)\s+is\s+(?:not\s+)?(?:ready|available)",
@@ -39,9 +39,7 @@ def relationships_for_event(event: dict) -> List[dict]:
     edges: List[dict] = []
     related = event.get("related") or {}
     if isinstance(related, dict) and related.get("kind"):
-        edges.append(
-            _edge("related", _object_ref_from_io(related), "explicit")
-        )
+        edges.append(_edge("related", _object_ref_from_io(related), "explicit"))
 
     io = event.get("involvedObject") or {}
     reason = (event.get("reason") or "").strip()

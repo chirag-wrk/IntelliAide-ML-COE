@@ -32,23 +32,23 @@ All paths below are under **`<must-gather-root>/<content-folder>/`**. The tool r
 - **`kube-apiserver/`** (Always Present)
   - `<node-name>-audit.log` - Kubernetes API server audit logs per master node
   - **Priority**: Critical for API authentication, authorization, and request failures
-  
+
 - **`openshift-apiserver/`** (Always Present)
   - `<node-name>-audit.log` - OpenShift API server audit logs per master node
   - **Priority**: Critical for OpenShift-specific resource access issues
-  
+
 - **`oauth-apiserver/`** (Always Present)
   - `<node-name>-audit.log` - OAuth API server audit logs per master node
   - **Priority**: Critical for authentication and token issues
-  
+
 - **`oauth-server/`** (Always Present)
   - `<node-name>-audit.log` - OAuth server authentication logs per master node
   - **Priority**: Critical for user authentication flow problems
-  
+
 - **`etcd/`** (Always Present)
   - `<node-name>-audit.log` - etcd audit logs per master node
   - **Priority**: Critical for etcd access and cluster state issues
-  
+
 - **`monitoring/`** (Conditional - if monitoring pods exist)
   - `<pod-name>-audit.log` - Audit logs from prometheus-adapter or metrics-server pods
 

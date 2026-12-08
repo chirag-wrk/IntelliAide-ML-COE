@@ -13,13 +13,13 @@ Input:  Dict[str, List[dict]] -- entity buckets from step3
 Output: List[dict] -- cluster records
 """
 
-from collections import defaultdict
-from typing import List, Dict, Any, Tuple
+from typing import Any, Dict, List
 
 try:
     from drain3 import TemplateMiner
-    from drain3.template_miner_config import TemplateMinerConfig
     from drain3.masking import MaskingInstruction
+    from drain3.template_miner_config import TemplateMinerConfig
+
     DRAIN3_AVAILABLE = True
 except ImportError:
     DRAIN3_AVAILABLE = False
@@ -51,9 +51,7 @@ def _create_drain3_miner(cfg_drain3: dict) -> "TemplateMiner":
     return TemplateMiner(config=config)
 
 
-def run(
-    buckets: Dict[str, List[Dict[str, Any]]], cfg: dict
-) -> List[Dict[str, Any]]:
+def run(buckets: Dict[str, List[Dict[str, Any]]], cfg: dict) -> List[Dict[str, Any]]:
     """Hybrid clustering: Drain3 template_id + structured reason/type anchors."""
     if not DRAIN3_AVAILABLE:
         raise ImportError("drain3 not installed. pip install drain3")
@@ -88,8 +86,10 @@ def run(
     template_map: Dict[int, str] = {}
     clusters = miner.drain.clusters if hasattr(miner, "drain") else []
     cluster_list = (
-        list(clusters.values()) if isinstance(clusters, dict)
-        else list(clusters) if hasattr(clusters, "__iter__")
+        list(clusters.values())
+        if isinstance(clusters, dict)
+        else list(clusters)
+        if hasattr(clusters, "__iter__")
         else []
     )
     for cluster in cluster_list:

@@ -233,10 +233,10 @@ paths = intelliaide.select_files(
 
 ```python
 result = intelliaide.ml_compression(
-    session,                           # AnalysisSession
-    files=["pods.yaml", "app.log"],    # list of file paths (relative to must-gather root)
+    session,  # AnalysisSession
+    files=["pods.yaml", "app.log"],  # list of file paths (relative to must-gather root)
     must_gather_path="/path/to/dump",  # path to must-gather directory
-    config=config,                     # IntelliAideConfig (optional)
+    config=config,  # IntelliAideConfig (optional)
 )
 # Returns: dict with keys: data, ml_classification_result, log_processing_result, analyzed_files
 ```
@@ -245,8 +245,10 @@ result = intelliaide.ml_compression(
 
 ```python
 events = intelliaide.chain_of_events(
-    yaml_payload=result.get("data", {}),    # classified YAML payload from ml_compression()
-    log_entries=log_entries,                 # optional list of {"file": ..., "content": ...}
+    yaml_payload=result.get(
+        "data", {}
+    ),  # classified YAML payload from ml_compression()
+    log_entries=log_entries,  # optional list of {"file": ..., "content": ...}
 )
 # Returns: list[dict] — each entry has timestamp, source, description
 ```
@@ -259,8 +261,8 @@ result = intelliaide.build_coe_chronology(
     session,
     must_gather_path="/path/to/must-gather-root",
     output_dir=None,
-    export_html=None,           # default True (config step8_reports.export_html)
-    export_ra_pods_json=None,   # default True (config step8_reports.export_ra_pods_json)
+    export_html=None,  # default True (config step8_reports.export_html)
+    export_ra_pods_json=None,  # default True (config step8_reports.export_ra_pods_json)
 )
 # Always: chronology_chains.json
 # If export_ra_pods_json: chronology_chains_ra_pods.json (requires_attention Pod/* only)
@@ -272,12 +274,13 @@ result = intelliaide.build_coe_chronology(
 
 ```python
 import json
+
 with open(result["output_path"], encoding="utf-8") as f:
     doc = json.load(f)
 intelliaide.export_coe_chronology_html(
     doc,
     "/path/to/chronology_report.html",
-    kind="all",              # default; matches resources/coe/config.yaml html_kind
+    kind="all",  # default; matches resources/coe/config.yaml html_kind
     samples=2,
     json_source_path=result["output_path"],
 )
@@ -299,8 +302,12 @@ Pipeline is fixed to **hybrid clustering + Markov chains** (not configurable on 
 
 ```python
 rca = intelliaide.perform_rca(session, analysis=result, config=config, query="...")
-dag = intelliaide.generate_causal_dag(session, rca_text=rca.get("report", ""), config=config)
-deep = intelliaide.continue_with_feedback(session, prior_session_id=..., feedback="...", config=config)
+dag = intelliaide.generate_causal_dag(
+    session, rca_text=rca.get("report", ""), config=config
+)
+deep = intelliaide.continue_with_feedback(
+    session, prior_session_id=..., feedback="...", config=config
+)
 ```
 
 `check_llm_availability()` / `validate_token_budget()`:
@@ -381,8 +388,12 @@ session = intelliaide.AnalysisSession(workspace="/tmp/analysis-001")
 config = intelliaide.IntelliAideConfig.from_file("config.json")
 
 # Full pipeline (LLM)
-result = intelliaide.run(session, user_query="Pod CrashLoopBackOff in namespace X",
-                         must_gather_root="/path/to/must-gather", config=config)
+result = intelliaide.run(
+    session,
+    user_query="Pod CrashLoopBackOff in namespace X",
+    must_gather_root="/path/to/must-gather",
+    config=config,
+)
 
 # COE chronology (offline) — always JSON + HTML
 coe = intelliaide.build_coe_chronology(session, "/path/to/must-gather-or-events.yaml")
@@ -526,8 +537,8 @@ result = intelliaide.ml_compression(
 
 # Step 4: Access results
 print(result["ml_classification_result"])  # YAML classification
-print(result["log_processing_result"])     # Drain3 log results
-print(result["analyzed_files"])            # List of files processed
+print(result["log_processing_result"])  # Drain3 log results
+print(result["analyzed_files"])  # List of files processed
 
 # Step 5: Build timeline (offline, no LLM)
 events = intelliaide.chain_of_events(
@@ -549,7 +560,7 @@ result = intelliaide.build_coe_chronology(
     session,
     must_gather_path="tests/fixtures/coe/sample_events.yaml",
 )
-print(result["output_path"])       # .../coe/chronology_chains.json
+print(result["output_path"])  # .../coe/chronology_chains.json
 print(result["html_output_path"])  # .../coe/chronology_report.html
 # Open html_output_path in a browser (offline report)
 ```
@@ -612,15 +623,17 @@ A template is bundled inside the wheel at `intelliaide/resources/config/config.j
 config = intelliaide.IntelliAideConfig.from_file("config.json")
 
 # From a dictionary (programmatic — no file needed)
-config = intelliaide.IntelliAideConfig.from_dict({
-    "quiet": True,
-    "claude": {
-        "api_url": "https://api.anthropic.com",
-        "api_key": "sk-ant-...",
-        "model_id": "claude-sonnet-4@20250514",
-        "max_tokens": 16384,
+config = intelliaide.IntelliAideConfig.from_dict(
+    {
+        "quiet": True,
+        "claude": {
+            "api_url": "https://api.anthropic.com",
+            "api_key": "sk-ant-...",
+            "model_id": "claude-sonnet-4@20250514",
+            "max_tokens": 16384,
+        },
     }
-})
+)
 
 # From bundled defaults (no config needed for offline ML)
 config = intelliaide.IntelliAideConfig.from_defaults()

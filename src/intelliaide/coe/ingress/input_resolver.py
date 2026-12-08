@@ -38,8 +38,6 @@ def resolve_coe_input(must_gather_path: str) -> str:
         return str(path / "*.yaml")
 
     if not path.exists() and not any(c in raw for c in "*?[]"):
-        raise ValueError(
-            f"Input path does not exist and is not a glob pattern: {raw}"
-        )
+        raise ValueError(f"Input path does not exist and is not a glob pattern: {raw}")
 
     return raw

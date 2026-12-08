@@ -35,7 +35,9 @@ def test_resolve_coe_input_mg_directory(minimal_mg_root):
 
 
 def test_resolve_coe_input_single_file():
-    sample = Path(__file__).resolve().parents[2] / "fixtures" / "coe" / "sample_events.yaml"
+    sample = (
+        Path(__file__).resolve().parents[2] / "fixtures" / "coe" / "sample_events.yaml"
+    )
     resolved = resolve_coe_input(str(sample))
     assert resolved == str(sample)
 

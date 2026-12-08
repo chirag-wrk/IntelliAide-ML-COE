@@ -16,20 +16,19 @@ import re
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from intelliaide.coe.step2_features.timestamps import enrich_timestamp_fields, parse_ts_utc_naive
 from intelliaide.coe.step2_features.masking import mask_with_registry
+from intelliaide.coe.step2_features.timestamps import (
+    enrich_timestamp_fields,
+    parse_ts_utc_naive,
+)
 
 # Masking patterns (fallback if masking module missing - use inline)
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
-_IP_RE = re.compile(
-    r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b"
-)
-_NUMERIC_ID_RE = re.compile(
-    r"\b[0-9a-fA-F]{6,}\b"
-)
+_IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b")
+_NUMERIC_ID_RE = re.compile(r"\b[0-9a-fA-F]{6,}\b")
 
 # Kinds that exist outside any namespace. Events referencing them are
 # recorded in whichever namespace the reporting controller lives in, which
@@ -100,11 +99,7 @@ def _build_object_ref(event: dict) -> dict:
     io = event.get("involvedObject") or {}
     if not isinstance(io, dict):
         io = {}
-    ns = (
-        event.get("namespace")
-        or io.get("namespace")
-        or ""
-    )
+    ns = event.get("namespace") or io.get("namespace") or ""
     return {
         "namespace": ns,
         "apiVersion": io.get("apiVersion", ""),
@@ -232,7 +227,8 @@ def run(events: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
         ev["duration_sec"] = _compute_duration(ev)
         ev["source_component"] = (
             ev.get("source", {}).get("component", "")
-            if isinstance(ev.get("source"), dict) else ""
+            if isinstance(ev.get("source"), dict)
+            else ""
         )
         ev["action"] = ev.get("action", "")
         enriched.append(ev)

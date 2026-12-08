@@ -9,11 +9,11 @@ chunking:
   list_item_indent_offset: 2         # Expected indent after 'items:'
   indent_tolerance: 2                # Tolerance when matching list item indents
   top_level_indent: 0                # Indent that marks top-level keys
-  
+
   # What triggers a new chunk
   chunk_separators:
     - "---"                          # YAML document separator
-  
+
   # Keys that indicate list container (case-insensitive)
   list_container_keys:
     - "items"
@@ -29,7 +29,7 @@ critical_fields:
     - "metadata.namespace"
     - "status.conditions"
     - "status.phase"
-  
+
   # File-specific configurations
   file_specific:
     # Cluster operators
@@ -38,7 +38,7 @@ critical_fields:
         - "metadata.name"
         - "status.conditions"
         - "status.versions"
-      
+
     # Cluster versions
     clusterversions.yaml:
       paths:
@@ -46,7 +46,7 @@ critical_fields:
         - "status.history"
         - "status.conditions"
         - "status.desired.version"
-    
+
     # Networking files
     networks.yaml:
       paths:
@@ -56,7 +56,7 @@ critical_fields:
         - "spec.networkType"
         - "status.conditions"
         - "status.clusterNetworkMTU"
-    
+
     ingresses.yaml:
       paths:
         - "metadata.name"
@@ -125,7 +125,7 @@ error_patterns:
     - "retry failed"
     - "retries exhausted"
     - "max retries"
-  
+
   # Explicit error keywords (high priority)
   explicit_keywords:
     - "error"
@@ -134,7 +134,7 @@ error_patterns:
     - "exception"
     - "critical"
     - "fatal"
-  
+
   # Field names to exclude from error detection (metadata/config, not errors)
   excluded_key_patterns:
     - "failure-domain"           # Topology labels (AWS region/zone)
@@ -148,10 +148,10 @@ classification:
   # Percentage of objects needed to be considered "common" (Majority Error)
   # Objects with error patterns below this are "Error" (rare anomaly)
   common_pattern_threshold: 0.30  # 30% of objects
-  
+
   # Percentage needed to be considered "Majority" (normal/healthy)
   majority_threshold: 0.10  # 10% frequency
-  
+
   # Low frequency threshold for "Error" classification
   error_threshold: 0.05  # 5% frequency
 
@@ -159,14 +159,14 @@ classification:
 
 output_flags:
   # Which classification categories to include in aggregated output JSON
-  include_errors: true              # Rare pattern errors 
-  include_majority_errors: true     # High frequency errors 
-  include_config_changes: true      # Configuration changes 
-  include_normal_reports: false     # Normal/healthy objects 
-  
+  include_errors: true              # Rare pattern errors
+  include_majority_errors: true     # High frequency errors
+  include_config_changes: true      # Configuration changes
+  include_normal_reports: false     # Normal/healthy objects
+
   # Optional: Limit instances per pattern (0 = unlimited, return all)
   max_instances_per_pattern: 0      # For future use with large clusters
-  
+
   # Summary information
   include_summary: true              # Add summary counts per file
 
@@ -174,4 +174,3 @@ output_flags:
 base_directory:
   # Path to must-gather root (leave empty to use current directory)
   must_gather_path: ""  # Empty = use current working directory
-  

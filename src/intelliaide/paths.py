@@ -41,6 +41,7 @@ def _is_frozen() -> bool:
 # Core directories
 # ---------------------------------------------------------------------------
 
+
 def get_application_dir() -> Path:
     """Project root (or exe dir when frozen)."""
     if _is_frozen():
@@ -71,6 +72,7 @@ def get_log_config_path() -> Path:
 # Config helpers
 # ---------------------------------------------------------------------------
 
+
 def get_config_dir() -> Path:
     """Config directory (config.json, agent_memory.json)."""
     return get_application_dir() / "Config"
@@ -91,6 +93,7 @@ def get_config_path() -> Path:
 # ---------------------------------------------------------------------------
 # DataSource helpers
 # ---------------------------------------------------------------------------
+
 
 def get_data_source_dir() -> Path:
     """datasource directory (keyfields, MUST_GATHER docs)."""
@@ -148,6 +151,7 @@ def get_memory_file_path() -> Path:
 # ---------------------------------------------------------------------------
 # Must-gather & results
 # ---------------------------------------------------------------------------
+
 
 def get_must_gather_docs_dir() -> Path:
     """MUST_GATHER topology docs: datasource (MUST_GATHER_*.md)."""

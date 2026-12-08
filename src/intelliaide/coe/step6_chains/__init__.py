@@ -9,7 +9,7 @@ Markov and Sequence Mining branches:
 """
 
 from collections import defaultdict
-from typing import List, Dict, Any, Tuple
+from typing import Any, Dict, List, Tuple
 
 
 def sort_by_timestamp(
@@ -26,9 +26,7 @@ def sort_by_timestamp(
 
     sorted_groups: Dict[str, List[Dict[str, Any]]] = {}
     for ek, recs in entity_clusters.items():
-        sorted_groups[ek] = sorted(
-            recs, key=lambda r: r.get("first_seen", "")
-        )
+        sorted_groups[ek] = sorted(recs, key=lambda r: r.get("first_seen", ""))
     return sorted_groups
 
 
@@ -77,7 +75,4 @@ def build_entity_chain(
     This is the canonical chain representation used by both
     Markov and Sequence Mining branches.
     """
-    return [
-        (r["reason"], r["first_seen"], r["cluster_key"])
-        for r in deduped_records
-    ]
+    return [(r["reason"], r["first_seen"], r["cluster_key"]) for r in deduped_records]

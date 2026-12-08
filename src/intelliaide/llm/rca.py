@@ -1848,7 +1848,6 @@ def main():
     Useful for debugging or recovering a failed Reduce phase.
     """
     import re
-    import sys
     from pathlib import Path
 
     try:

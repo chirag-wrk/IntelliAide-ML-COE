@@ -30,6 +30,7 @@ class AnalysisSession:
         self.session_id = session_id or secrets.token_hex(8)
         if workspace is None:
             from intelliaide.paths import get_results_dir
+
             self.workspace = get_results_dir() / self.session_id
         else:
             self.workspace = Path(workspace)

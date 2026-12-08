@@ -1,4 +1,5 @@
 """Tests for intelliaide.paths module."""
+
 from pathlib import Path
 
 from intelliaide import paths

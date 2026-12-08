@@ -24,8 +24,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from intelliaide.orchestrator.prompts import build_system_prompt, build_user_message
 from intelliaide.analysis.data_analyzer import DataAnalyzer
+from intelliaide.analysis.yaml_rca import RootCauseAnalyzerYAML
 from intelliaide.llm.rca import (
     generate_rca_pass_summary,
     resolve_api_endpoint,
@@ -33,19 +33,18 @@ from intelliaide.llm.rca import (
     run_rca_and_summary_continued,
 )
 from intelliaide.llm.rca import load_config as load_llm_config
-from intelliaide.selection.file_selector import MustGatherFileSelector
-from intelliaide.analysis.yaml_rca import RootCauseAnalyzerYAML
+from intelliaide.orchestrator.prompts import build_system_prompt, build_user_message
 from intelliaide.orchestrator.tools import (
     ORCHESTRATOR_TOOL_DEFINITIONS,
     TOOL_EXECUTORS,
     execute_generate_causal_dag,
 )
-
 from intelliaide.paths import (
     get_config_path,
     get_memory_file_path,
     get_results_dir,
 )
+from intelliaide.selection.file_selector import MustGatherFileSelector
 
 try:
     import requests
@@ -1942,7 +1941,9 @@ class OrchestratorAgent:
                     self, "_last_must_gather_docs_dir", None
                 )
                 if not docs_dir:
-                    from intelliaide.selection.file_selector import MUST_GATHER_DOCS_DIR_DEFAULT
+                    from intelliaide.selection.file_selector import (
+                        MUST_GATHER_DOCS_DIR_DEFAULT,
+                    )
 
                     docs_dir = MUST_GATHER_DOCS_DIR_DEFAULT
                 selector = self.must_gather_selector or MustGatherFileSelector(

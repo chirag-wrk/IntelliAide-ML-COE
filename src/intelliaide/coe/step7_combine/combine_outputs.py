@@ -33,19 +33,18 @@ Input:  Dict from step6 (entity_key → chain data), cfg
 Output: dict with output path + summary stats
 """
 
-import json
 import csv
+import json
 import os
 import re
 from datetime import datetime
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from intelliaide.coe.step7_combine.entity_keys import (
     is_pod_entity_key,
     namespace_from_entity_key,
     pod_name_from_entity_key,
 )
-
 
 # ── Severity classification ─────────────────────────────────────────────
 
@@ -112,17 +111,21 @@ _NS_FROM_CLAIM_RE = re.compile(r'claim "([^/]+)/')
 HARD_FAILURE_REASONS = frozenset(DEFAULT_HARD_FAILURE_REASONS)
 
 # Internal pipeline keys that should not appear in final output
-_ENTITY_INTERNAL_KEYS = frozenset({
-    "typicality_score",
-    "greedy_canonical",
-    "alignment",
-    "coverage_score",
-    "canonical_chain",
-})
+_ENTITY_INTERNAL_KEYS = frozenset(
+    {
+        "typicality_score",
+        "greedy_canonical",
+        "alignment",
+        "coverage_score",
+        "canonical_chain",
+    }
+)
 
-_STEP_INTERNAL_KEYS = frozenset({
-    "cluster_key",
-})
+_STEP_INTERNAL_KEYS = frozenset(
+    {
+        "cluster_key",
+    }
+)
 
 # Cluster-state upgrade reasons embed the version so template mining keeps
 # distinct upgrades apart (e.g. ClusterUpgradeCompleted_4.19.18). Severity
@@ -187,8 +190,9 @@ def _clean_entity(data: dict, hard_failure: frozenset) -> dict:
     if not isinstance(data, dict) or "chain" not in data:
         return data
 
-    cleaned = {k: v for k, v in data.items()
-               if k not in _ENTITY_INTERNAL_KEYS and k != "chain"}
+    cleaned = {
+        k: v for k, v in data.items() if k not in _ENTITY_INTERNAL_KEYS and k != "chain"
+    }
     cleaned["chain"] = [_clean_step(s, hard_failure) for s in data["chain"]]
     return cleaned
 
@@ -221,9 +225,7 @@ def _condition_recovery_rules(cfg7: dict) -> dict:
         configured if configured is not None else DEFAULT_CONDITION_RECOVERY_REASONS
     )
     return {
-        warning: frozenset(
-            (recoveries,) if isinstance(recoveries, str) else recoveries
-        )
+        warning: frozenset((recoveries,) if isinstance(recoveries, str) else recoveries)
         for warning, recoveries in dict(source).items()
     }
 
@@ -244,7 +246,8 @@ def _severity_rules(cfg7: dict) -> dict:
             terminal if terminal is not None else DEFAULT_LIFECYCLE_TERMINAL_REASONS
         ),
         "ignore_after_terminal": frozenset(
-            ignore_after if ignore_after is not None
+            ignore_after
+            if ignore_after is not None
             else DEFAULT_WARNINGS_IGNORE_AFTER_TERMINAL
         ),
         "investigate_exclude": frozenset(exclude or ()),
@@ -356,9 +359,8 @@ def _collect_actionable_warnings(
                 prev_reason = chain[j].get("reason", "")
                 break
 
-        if (
-            _reason_in(prev_reason, rules["lifecycle_terminal"])
-            and _reason_in(reason, rules["ignore_after_terminal"])
+        if _reason_in(prev_reason, rules["lifecycle_terminal"]) and _reason_in(
+            reason, rules["ignore_after_terminal"]
         ):
             suppressed.append(reason)
             suppressed_indices.add(i)
@@ -391,8 +393,7 @@ def _unrecovered_condition_warnings(chain: List[dict], rules: dict) -> List[str]
         if accepted is None:
             continue
         if not any(
-            _reason_in(later.get("reason", ""), accepted)
-            for later in chain[i + 1:]
+            _reason_in(later.get("reason", ""), accepted) for later in chain[i + 1 :]
         ):
             unrecovered.append(reason)
     return unrecovered
@@ -451,6 +452,7 @@ def _classify_entity(data: dict, cfg7: dict) -> Tuple[str, List[str], List[str]]
 
 
 # ── Sibling / rollout supersession ────────────────────────────────────────
+
 
 def _parse_timestamp(value: str) -> Optional[datetime]:
     if not value:
@@ -742,9 +744,7 @@ def _apply_sibling_suppression(
             updated["severity"] = "normal"
             updated["superseded_by"] = superseder
             prior = list(updated.get("suppressed_warning_reasons") or [])
-            updated["suppressed_warning_reasons"] = sorted(
-                set(prior) | warning_reasons
-            )
+            updated["suppressed_warning_reasons"] = sorted(set(prior) | warning_reasons)
             updated.pop("warning_reasons", None)
             to_move.append((ek, superseder, updated))
 
@@ -845,9 +845,7 @@ def categorise_chains(
 
     superseded_count = 0
     if suppress_siblings:
-        superseded_count = _apply_sibling_suppression(
-            buckets, cfg7, entity_namespaces
-        )
+        superseded_count = _apply_sibling_suppression(buckets, cfg7, entity_namespaces)
 
     total_steps = 0
     for tier_data in buckets.values():
@@ -903,6 +901,7 @@ def categorise_chains(
 
 # ── CSV flattening ───────────────────────────────────────────────────────
 
+
 def _flatten_for_csv(categorised: dict) -> List[dict]:
     """Flatten categorised chain data into flat rows for CSV export."""
     rows = []
@@ -911,22 +910,25 @@ def _flatten_for_csv(categorised: dict) -> List[dict]:
         for ek, data in tier_data.items():
             chain_steps = data.get("chain", [])
             for i, step in enumerate(chain_steps):
-                rows.append({
-                    "severity": tier,
-                    "entity_key": ek,
-                    "step_index": i,
-                    "reason": step.get("reason", ""),
-                    "event_type": step.get("event_type", ""),
-                    "hard_failure": step.get("hard_failure", False),
-                    "first_seen": step.get("first_seen", ""),
-                    "last_seen": step.get("last_seen", ""),
-                    "total_count": step.get("total_count", 0),
-                    "sample_message": step.get("sample_message", ""),
-                })
+                rows.append(
+                    {
+                        "severity": tier,
+                        "entity_key": ek,
+                        "step_index": i,
+                        "reason": step.get("reason", ""),
+                        "event_type": step.get("event_type", ""),
+                        "hard_failure": step.get("hard_failure", False),
+                        "first_seen": step.get("first_seen", ""),
+                        "last_seen": step.get("last_seen", ""),
+                        "total_count": step.get("total_count", 0),
+                        "sample_message": step.get("sample_message", ""),
+                    }
+                )
     return rows
 
 
 # ── Public entry point ───────────────────────────────────────────────────
+
 
 def run(chains: dict, cfg: dict) -> dict:
     """Clean, categorise, and write final output to disk.

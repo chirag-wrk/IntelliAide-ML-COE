@@ -55,14 +55,14 @@ def perform_rca(
     #   If that's empty (no files had error classifications), fall back to
     #   analysis['data'] (extracted_metadata — all objects from every file)
     #   so the LLM always gets meaningful content.
-    raw_ml = analysis.get('ml_classification_result', {})
+    raw_ml = analysis.get("ml_classification_result", {})
     ml_files = (
-        raw_ml.get('files', {})
-        if isinstance(raw_ml, dict) and 'files' in raw_ml
+        raw_ml.get("files", {})
+        if isinstance(raw_ml, dict) and "files" in raw_ml
         else raw_ml
     )
     if not ml_files:
-        ml_files = analysis.get('data', {})
+        ml_files = analysis.get("data", {})
 
     return run_rca_and_summary(
         ml_classification_result=ml_files,

@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from typing import Any, Dict, List
-
+from typing import Dict, List
 
 _DEFAULT_PATTERNS = [
     re.compile(r"-kf-\d+$"),

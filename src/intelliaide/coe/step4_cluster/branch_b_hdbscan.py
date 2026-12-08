@@ -9,42 +9,39 @@ Input:  Dict[str, List[dict]] -- entity buckets from step3
 Output: List[dict] -- cluster records
 """
 
-from collections import defaultdict
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 import numpy as np
 
 try:
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.preprocessing import OneHotEncoder
+
     SKLEARN_AVAILABLE = True
 except ImportError:
     SKLEARN_AVAILABLE = False
 
 try:
     from hdbscan import HDBSCAN
+
     HDBSCAN_AVAILABLE = True
 except ImportError:
     HDBSCAN_AVAILABLE = False
 
 try:
     from sklearn.cluster import DBSCAN
+
     DBSCAN_AVAILABLE = True
 except ImportError:
     DBSCAN_AVAILABLE = False
 
 
-def _build_feature_matrix(
-    all_events: List[dict], cfg_hdbscan: dict
-) -> np.ndarray:
+def _build_feature_matrix(all_events: List[dict], cfg_hdbscan: dict) -> np.ndarray:
     """Build combined TF-IDF + one-hot feature matrix."""
     texts = [ev.get("masked_text", "") or "" for ev in all_events]
     reasons = [[ev.get("reason", "") or ""] for ev in all_events]
     types = [[ev.get("type", "") or ""] for ev in all_events]
-    kinds = [
-        [ev.get("involvedObject", {}).get("kind", "") or ""]
-        for ev in all_events
-    ]
+    kinds = [[ev.get("involvedObject", {}).get("kind", "") or ""] for ev in all_events]
 
     max_features = cfg_hdbscan.get("tfidf_max_features", 500)
 
@@ -61,9 +58,7 @@ def _build_feature_matrix(
     return np.hstack([tfidf_matrix, ohe_matrix])
 
 
-def run(
-    buckets: Dict[str, List[Dict[str, Any]]], cfg: dict
-) -> List[Dict[str, Any]]:
+def run(buckets: Dict[str, List[Dict[str, Any]]], cfg: dict) -> List[Dict[str, Any]]:
     """Run HDBSCAN/DBSCAN clustering on entity-bucketed events."""
     if not SKLEARN_AVAILABLE:
         raise ImportError("scikit-learn not installed. pip install scikit-learn")

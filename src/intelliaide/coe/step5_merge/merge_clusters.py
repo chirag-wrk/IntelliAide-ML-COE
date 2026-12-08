@@ -17,7 +17,8 @@ Output: List[dict] -- merged cluster summaries
 
 from __future__ import annotations
 
-from typing import List, Dict, Any
+from datetime import datetime
+from typing import Any, Dict, List
 
 from intelliaide.coe.step2_features.timestamps import parse_ts_utc_naive
 
@@ -61,22 +62,25 @@ def run(clusters: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
             if ev.get("_synthetic_confidence")
         }
 
-        merged.append({
-            "cluster_key": cluster.get("cluster_key", ""),
-            "entity_key": cluster.get("entity_key", ""),
-            "reason": cluster.get("reason", ""),
-            "template_id": cluster.get("template_id"),
-            "template": cluster.get("template", ""),
-            "total_count": total_count,
-            "first_seen": first_seen,
-            "last_seen": last_seen,
-            "sample_message": sample,
-            "event_count": len(events),
-            "synthetic": synthetic,
-            "confidence": (
-                "approximate" if "approximate" in confidences
-                else ("explicit" if confidences else "")
-            ),
-        })
+        merged.append(
+            {
+                "cluster_key": cluster.get("cluster_key", ""),
+                "entity_key": cluster.get("entity_key", ""),
+                "reason": cluster.get("reason", ""),
+                "template_id": cluster.get("template_id"),
+                "template": cluster.get("template", ""),
+                "total_count": total_count,
+                "first_seen": first_seen,
+                "last_seen": last_seen,
+                "sample_message": sample,
+                "event_count": len(events),
+                "synthetic": synthetic,
+                "confidence": (
+                    "approximate"
+                    if "approximate" in confidences
+                    else ("explicit" if confidences else "")
+                ),
+            }
+        )
 
     return merged

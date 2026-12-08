@@ -26,11 +26,18 @@ def _is_quiet():
 def _load_error_pattern_config() -> Dict[str, Any]:
     """Load error pattern configuration from config/yaml_processing.yaml"""
     try:
-        config_path = importlib.resources.files("intelliaide.resources.config").joinpath("yaml_processing.yaml")
+        config_path = importlib.resources.files(
+            "intelliaide.resources.config"
+        ).joinpath("yaml_processing.yaml")
         # Convert to Path for .exists() and .read_text()
         config_path = Path(str(config_path))
     except Exception:
-        config_path = Path(__file__).resolve().parent.parent / "resources" / "config" / "yaml_processing.yaml"
+        config_path = (
+            Path(__file__).resolve().parent.parent
+            / "resources"
+            / "config"
+            / "yaml_processing.yaml"
+        )
 
     # Default fallback configuration
     default_config = {

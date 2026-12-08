@@ -6,7 +6,10 @@ from pathlib import Path
 
 import yaml
 
-from intelliaide.coe.step0_cluster_state import discover_cluster_state, find_archive_root
+from intelliaide.coe.step0_cluster_state import (
+    discover_cluster_state,
+    find_archive_root,
+)
 from intelliaide.coe.step1_parse import parse_cluster_state as pcs
 from intelliaide.coe.step1_parse.parse_normalize import _is_event_object
 
@@ -49,9 +52,16 @@ class TestNodeNormalisation(unittest.TestCase):
     """Node conditions, pressure, and cordon state."""
 
     def test_ready_true_is_normal_and_approximate(self):
-        docs = [_doc("Node", "node-a", "uid-a", {
-            "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
-        })]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         event = _by_reason(events, "NodeReadyTransition")
         self.assertEqual(event["type"], "Normal")
@@ -60,59 +70,98 @@ class TestNodeNormalisation(unittest.TestCase):
         self.assertEqual(event["firstTimestamp"], "2025-01-01T10:00:00Z")
 
     def test_ready_false_is_warning(self):
-        docs = [_doc("Node", "node-a", "uid-a", {
-            "conditions": [_cond("Ready", "False", "2025-01-01T10:00:00Z")],
-        })]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [_cond("Ready", "False", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _by_reason(events, "NodeNotReadyTransition")["type"], "Warning"
         )
 
     def test_pressure_only_emitted_when_true(self):
-        docs = [_doc("Node", "node-a", "uid-a", {
-            "conditions": [
-                _cond("MemoryPressure", "True", "2025-01-01T10:00:00Z"),
-                _cond("DiskPressure", "False", "2025-01-01T10:00:00Z"),
-            ],
-        })]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [
+                        _cond("MemoryPressure", "True", "2025-01-01T10:00:00Z"),
+                        _cond("DiskPressure", "False", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertIn("NodeMemoryPressure", _reasons(events))
         self.assertNotIn("NodeDiskPressure", _reasons(events))
 
     def test_absent_condition_emits_nothing(self):
         """An unreported condition must not be read as healthy."""
-        docs = [_doc("Node", "node-a", "uid-a", {
-            "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
-        })]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertNotIn("NodeNetworkUnavailable", _reasons(events))
 
     def test_network_unavailable_emitted_when_present(self):
-        docs = [_doc("Node", "node-a", "uid-a", {
-            "conditions": [
-                _cond("NetworkUnavailable", "True", "2025-01-01T10:00:00Z"),
-            ],
-        })]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [
+                        _cond("NetworkUnavailable", "True", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _by_reason(events, "NodeNetworkUnavailable")["type"], "Warning"
         )
 
     def test_unschedulable_emits_cordon(self):
-        docs = [_doc(
-            "Node", "node-a", "uid-a",
-            {"conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")]},
-            {"unschedulable": True},
-        )]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {"conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")]},
+                {"unschedulable": True},
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         event = _by_reason(events, "NodeCordoned")
         self.assertEqual(event["type"], "Warning")
         self.assertEqual(event["_synthetic_confidence"], "approximate")
 
     def test_condition_without_transition_time_is_skipped(self):
-        docs = [_doc("Node", "node-a", "uid-a", {
-            "conditions": [_cond("Ready", "True", "")],
-        })]
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [_cond("Ready", "True", "")],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(events, [])
 
@@ -121,14 +170,23 @@ class TestClusterVersionNormalisation(unittest.TestCase):
     """Upgrade history spans and version-level conditions."""
 
     def test_history_entry_yields_start_and_end(self):
-        docs = [_doc("ClusterVersion", "version", "uid-v", {
-            "history": [{
-                "version": "4.19.18",
-                "state": "Completed",
-                "startedTime": "2025-01-01T10:00:00Z",
-                "completionTime": "2025-01-01T11:00:00Z",
-            }],
-        })]
+        docs = [
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "history": [
+                        {
+                            "version": "4.19.18",
+                            "state": "Completed",
+                            "startedTime": "2025-01-01T10:00:00Z",
+                            "completionTime": "2025-01-01T11:00:00Z",
+                        }
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _reasons(events),
@@ -140,25 +198,47 @@ class TestClusterVersionNormalisation(unittest.TestCase):
 
     def test_versions_stay_distinct(self):
         """Version in the reason keeps separate upgrades from merging."""
-        docs = [_doc("ClusterVersion", "version", "uid-v", {
-            "history": [
-                {"version": "4.19.18", "state": "Completed",
-                 "startedTime": "2025-01-02T10:00:00Z"},
-                {"version": "4.18.27", "state": "Completed",
-                 "startedTime": "2025-01-01T10:00:00Z"},
-            ],
-        })]
+        docs = [
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "history": [
+                        {
+                            "version": "4.19.18",
+                            "state": "Completed",
+                            "startedTime": "2025-01-02T10:00:00Z",
+                        },
+                        {
+                            "version": "4.18.27",
+                            "state": "Completed",
+                            "startedTime": "2025-01-01T10:00:00Z",
+                        },
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(len(set(_reasons(events))), 2)
 
     def test_partial_upgrade_is_warning(self):
-        docs = [_doc("ClusterVersion", "version", "uid-v", {
-            "history": [{
-                "version": "4.19.18",
-                "state": "Partial",
-                "completionTime": "2025-01-01T11:00:00Z",
-            }],
-        })]
+        docs = [
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "history": [
+                        {
+                            "version": "4.19.18",
+                            "state": "Partial",
+                            "completionTime": "2025-01-01T11:00:00Z",
+                        }
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _by_reason(events, "ClusterUpgradePartial_4.19.18")["type"],
@@ -166,25 +246,45 @@ class TestClusterVersionNormalisation(unittest.TestCase):
         )
 
     def test_failing_and_not_upgradeable(self):
-        docs = [_doc("ClusterVersion", "version", "uid-v", {
-            "conditions": [
-                _cond("Failing", "True", "2025-01-01T10:00:00Z", "boom"),
-                _cond("Upgradeable", "False", "2025-01-01T09:00:00Z", "ack"),
-            ],
-        })]
+        docs = [
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "conditions": [
+                        _cond("Failing", "True", "2025-01-01T10:00:00Z", "boom"),
+                        _cond("Upgradeable", "False", "2025-01-01T09:00:00Z", "ack"),
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertIn("ClusterVersionFailing", _reasons(events))
         self.assertIn("ClusterNotUpgradeable", _reasons(events))
 
     def test_events_are_time_ordered(self):
-        docs = [_doc("ClusterVersion", "version", "uid-v", {
-            "history": [
-                {"version": "4.19.18", "state": "Completed",
-                 "startedTime": "2025-02-01T10:00:00Z"},
-                {"version": "4.18.27", "state": "Completed",
-                 "startedTime": "2025-01-01T10:00:00Z"},
-            ],
-        })]
+        docs = [
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "history": [
+                        {
+                            "version": "4.19.18",
+                            "state": "Completed",
+                            "startedTime": "2025-02-01T10:00:00Z",
+                        },
+                        {
+                            "version": "4.18.27",
+                            "state": "Completed",
+                            "startedTime": "2025-01-01T10:00:00Z",
+                        },
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         stamps = [e["firstTimestamp"] for e in events]
         self.assertEqual(stamps, sorted(stamps))
@@ -200,16 +300,26 @@ class TestClusterOperatorNormalisation(unittest.TestCase):
 
     def test_degraded_and_unavailable_are_warnings(self):
         docs = [
-            _doc("ClusterOperator", "op-a", "uid-1", {
-                "conditions": [
-                    _cond("Degraded", "True", "2025-01-01T10:00:00Z"),
-                ],
-            }),
-            _doc("ClusterOperator", "op-b", "uid-2", {
-                "conditions": [
-                    _cond("Available", "False", "2025-01-01T10:00:00Z"),
-                ],
-            }),
+            _doc(
+                "ClusterOperator",
+                "op-a",
+                "uid-1",
+                {
+                    "conditions": [
+                        _cond("Degraded", "True", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            ),
+            _doc(
+                "ClusterOperator",
+                "op-b",
+                "uid-2",
+                {
+                    "conditions": [
+                        _cond("Available", "False", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            ),
         ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
@@ -220,24 +330,38 @@ class TestClusterOperatorNormalisation(unittest.TestCase):
         )
 
     def test_progressing_is_normal(self):
-        docs = [_doc("ClusterOperator", "op-a", "uid-1", {
-            "conditions": [
-                _cond("Progressing", "True", "2025-01-01T10:00:00Z"),
-            ],
-        })]
+        docs = [
+            _doc(
+                "ClusterOperator",
+                "op-a",
+                "uid-1",
+                {
+                    "conditions": [
+                        _cond("Progressing", "True", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _by_reason(events, "ClusterOperatorProgressing")["type"], "Normal"
         )
 
     def test_healthy_operator_emits_nothing(self):
-        docs = [_doc("ClusterOperator", "op-a", "uid-1", {
-            "conditions": [
-                _cond("Degraded", "False", "2025-01-01T10:00:00Z"),
-                _cond("Available", "True", "2025-01-01T10:00:00Z"),
-                _cond("Progressing", "False", "2025-01-01T10:00:00Z"),
-            ],
-        })]
+        docs = [
+            _doc(
+                "ClusterOperator",
+                "op-a",
+                "uid-1",
+                {
+                    "conditions": [
+                        _cond("Degraded", "False", "2025-01-01T10:00:00Z"),
+                        _cond("Available", "True", "2025-01-01T10:00:00Z"),
+                        _cond("Progressing", "False", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(events, [])
 
@@ -247,15 +371,28 @@ class TestEventContract(unittest.TestCase):
 
     def setUp(self):
         self.docs = [
-            _doc("Node", "node-a", "uid-a", {
-                "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
-            }),
-            _doc("ClusterVersion", "version", "uid-v", {
-                "history": [{
-                    "version": "4.19.18", "state": "Completed",
-                    "startedTime": "2025-01-01T09:00:00Z",
-                }],
-            }),
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
+                },
+            ),
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "history": [
+                        {
+                            "version": "4.19.18",
+                            "state": "Completed",
+                            "startedTime": "2025-01-01T09:00:00Z",
+                        }
+                    ],
+                },
+            ),
         ]
         self.events, self.uid_index, self.report = pcs.run(self.docs)
 
@@ -280,9 +417,16 @@ class TestEventContract(unittest.TestCase):
         self.assertEqual(self.report["events_out"], len(self.events))
 
     def test_unknown_kind_is_skipped_not_fatal(self):
-        docs = [_doc("Widget", "w", "uid-w", {
-            "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
-        })]
+        docs = [
+            _doc(
+                "Widget",
+                "w",
+                "uid-w",
+                {
+                    "conditions": [_cond("Ready", "True", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
         events, _idx, report = pcs.run(docs)
         self.assertEqual(events, [])
         self.assertEqual(report["skipped_kinds"], {"Widget": 1})
@@ -301,22 +445,28 @@ class TestDiscovery(unittest.TestCase):
         (csr / "config.openshift.io").mkdir(parents=True)
         (csr / "core" / "nodes").mkdir(parents=True)
         (csr / "config.openshift.io" / "clusterversions.yaml").write_text(
-            yaml.safe_dump({
-                "kind": "ClusterVersionList",
-                "items": [{
-                    "kind": "ClusterVersion",
-                    "metadata": {"name": "version", "uid": "uid-v"},
-                    "status": {"history": []},
-                }],
-            }),
+            yaml.safe_dump(
+                {
+                    "kind": "ClusterVersionList",
+                    "items": [
+                        {
+                            "kind": "ClusterVersion",
+                            "metadata": {"name": "version", "uid": "uid-v"},
+                            "status": {"history": []},
+                        }
+                    ],
+                }
+            ),
             encoding="utf-8",
         )
         (csr / "core" / "nodes" / "node-a.yaml").write_text(
-            yaml.safe_dump({
-                "kind": "Node",
-                "metadata": {"name": "node-a", "uid": "uid-a"},
-                "status": {"conditions": []},
-            }),
+            yaml.safe_dump(
+                {
+                    "kind": "Node",
+                    "metadata": {"name": "node-a", "uid": "uid-a"},
+                    "status": {"conditions": []},
+                }
+            ),
             encoding="utf-8",
         )
         return root
@@ -360,32 +510,53 @@ class TestMachineConfigPoolNormalisation(unittest.TestCase):
     """Pool rollout state."""
 
     def test_updated_pool_is_normal(self):
-        docs = [_doc("MachineConfigPool", "master", "uid-p", {
-            "machineCount": 3,
-            "updatedMachineCount": 3,
-            "conditions": [_cond("Updated", "True", "2025-01-01T10:00:00Z")],
-        })]
+        docs = [
+            _doc(
+                "MachineConfigPool",
+                "master",
+                "uid-p",
+                {
+                    "machineCount": 3,
+                    "updatedMachineCount": 3,
+                    "conditions": [_cond("Updated", "True", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         event = _by_reason(events, "MachineConfigPoolUpdated")
         self.assertEqual(event["type"], "Normal")
         self.assertIn("3/3", event["message"])
 
     def test_degraded_pool_is_warning(self):
-        docs = [_doc("MachineConfigPool", "master", "uid-p", {
-            "degradedMachineCount": 2,
-            "conditions": [_cond("Degraded", "True", "2025-01-01T10:00:00Z")],
-        })]
+        docs = [
+            _doc(
+                "MachineConfigPool",
+                "master",
+                "uid-p",
+                {
+                    "degradedMachineCount": 2,
+                    "conditions": [_cond("Degraded", "True", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _by_reason(events, "MachineConfigPoolDegraded")["type"], "Warning"
         )
 
     def test_false_conditions_emit_nothing(self):
-        docs = [_doc("MachineConfigPool", "master", "uid-p", {
-            "conditions": [
-                _cond("Updating", "False", "2025-01-01T10:00:00Z"),
-                _cond("Degraded", "False", "2025-01-01T10:00:00Z"),
-            ],
-        })]
+        docs = [
+            _doc(
+                "MachineConfigPool",
+                "master",
+                "uid-p",
+                {
+                    "conditions": [
+                        _cond("Updating", "False", "2025-01-01T10:00:00Z"),
+                        _cond("Degraded", "False", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(events, [])

@@ -1,7 +1,10 @@
 """Integration tests for intelliaide.analyze_data()"""
-import pytest
-import intelliaide
+
 from pathlib import Path
+
+import pytest
+
+import intelliaide
 
 
 class TestAnalyzeDataIntegration:
@@ -15,9 +18,7 @@ class TestAnalyzeDataIntegration:
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files[:5]]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         assert isinstance(result, dict)
@@ -31,9 +32,7 @@ class TestAnalyzeDataIntegration:
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files[:8]]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         # Should have found some data
@@ -52,15 +51,15 @@ class TestAnalyzeDataIntegration:
         file_paths = [str(f.relative_to(mg_path)) for f in log_files[:5]]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         assert result is not None
         print(f"✅ Analyzed {len(file_paths)} log files")
 
-    def test_analyze_data_with_mixed_files(self, session, test_config, small_must_gather):
+    def test_analyze_data_with_mixed_files(
+        self, session, test_config, small_must_gather
+    ):
         """Analyze both YAML and log files together."""
         mg_path = Path(small_must_gather)
 
@@ -72,15 +71,15 @@ class TestAnalyzeDataIntegration:
         file_paths = [str(f.relative_to(mg_path)) for f in all_files]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         assert result is not None
         print(f"✅ Analyzed {len(yaml_files)} YAMLs + {len(log_files)} logs")
 
-    def test_analyze_medium_must_gather_sample(self, session, test_config, medium_must_gather):
+    def test_analyze_medium_must_gather_sample(
+        self, session, test_config, medium_must_gather
+    ):
         """Analyze sample from real must-gather."""
         mg_path = Path(medium_must_gather)
 
@@ -93,9 +92,7 @@ class TestAnalyzeDataIntegration:
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         assert result is not None
@@ -105,7 +102,9 @@ class TestAnalyzeDataIntegration:
 class TestAnalyzeDataML:
     """Test ML classification runs without LLM."""
 
-    def test_ml_classification_no_llm_calls(self, session, test_config, small_must_gather, monkeypatch):
+    def test_ml_classification_no_llm_calls(
+        self, session, test_config, small_must_gather, monkeypatch
+    ):
         """ML classifiers run without making LLM API calls."""
         import requests
 
@@ -126,13 +125,13 @@ class TestAnalyzeDataML:
 
         try:
             result = intelliaide.analyze_data(
-                session=session,
-                files=file_paths,
-                config=test_config
+                session=session, files=file_paths, config=test_config
             )
 
             # Check for LLM API calls
-            llm_calls = [url for url in http_calls if "anthropic" in url or "googleapis" in url]
+            llm_calls = [
+                url for url in http_calls if "anthropic" in url or "googleapis" in url
+            ]
 
             print(f"Total HTTP calls: {len(http_calls)}")
             print(f"LLM API calls: {len(llm_calls)}")
@@ -151,19 +150,16 @@ class TestAnalyzeDataML:
             # Some implementations may not support pure ML mode
             pytest.skip(f"Analysis requires LLM: {e}")
 
-    def test_analyze_data_handles_errors_gracefully(self, session, test_config, small_must_gather):
+    def test_analyze_data_handles_errors_gracefully(
+        self, session, test_config, small_must_gather
+    ):
         """Analysis handles malformed files gracefully."""
         # Try to analyze files that might not exist or be malformed
-        file_paths = [
-            "nonexistent/file.yaml",
-            "another/missing.yaml"
-        ]
+        file_paths = ["nonexistent/file.yaml", "another/missing.yaml"]
 
         try:
-            result = intelliaide.analyze_data(
-                session=session,
-                files=file_paths,
-                config=test_config
+            intelliaide.analyze_data(
+                session=session, files=file_paths, config=test_config
             )
             # If it succeeds, it handled errors gracefully
             print("✅ Handled missing files gracefully")
@@ -176,20 +172,27 @@ class TestAnalyzeDataML:
 class TestAnalyzeDataOutput:
     """Test output structure and content."""
 
-    def test_analyze_data_output_structure(self, session, test_config, small_must_gather):
+    def test_analyze_data_output_structure(
+        self, session, test_config, small_must_gather
+    ):
         """Analysis output has expected structure."""
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:5]
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         # Check for common output keys
-        common_keys = ['yaml', 'yaml_anomalies', 'logs', 'log_patterns', 'analysis', 'data']
+        common_keys = [
+            "yaml",
+            "yaml_anomalies",
+            "logs",
+            "log_patterns",
+            "analysis",
+            "data",
+        ]
         found_keys = [key for key in common_keys if key in result]
 
         print(f"Result structure: {list(result.keys())[:10]}")
@@ -209,9 +212,7 @@ class TestAnalyzeDataOutput:
         file_paths = [str(f.relative_to(mg_path)) for f in event_files[:10]]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         assert result is not None
@@ -228,9 +229,7 @@ class TestAnalyzeDataOutput:
         file_paths = [str(f.relative_to(mg_path)) for f in node_files]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
 
         assert result is not None
@@ -240,7 +239,9 @@ class TestAnalyzeDataOutput:
 class TestAnalyzeDataPerformance:
     """Performance tests for data analysis."""
 
-    def test_analyze_small_dataset_performance(self, session, test_config, small_must_gather):
+    def test_analyze_small_dataset_performance(
+        self, session, test_config, small_must_gather
+    ):
         """Small dataset analysis completes quickly."""
         import time
 
@@ -250,9 +251,7 @@ class TestAnalyzeDataPerformance:
 
         start = time.time()
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=test_config
+            session=session, files=file_paths, config=test_config
         )
         elapsed = time.time() - start
 

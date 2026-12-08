@@ -1,15 +1,18 @@
 """Integration tests for multi-LLM provider support"""
+
+from pathlib import Path
+
 import pytest
+
 import intelliaide
 from intelliaide.llm.auth import (
-    VertexProvider,
     AnthropicProvider,
-    RESTProvider,
     CustomGatewayProvider,
-    get_provider,
+    RESTProvider,
+    VertexProvider,
     detect_provider,
+    get_provider,
 )
-from pathlib import Path
 
 
 class TestProviderRegistry:
@@ -52,13 +55,15 @@ class TestProviderDetection:
     def test_detect_anthropic_provider(self, test_config):
         """Detect Anthropic provider from config."""
         # Create config with Anthropic API URL
-        anthropic_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api.anthropic.com",
-                "api_key": "test-key",
-                "model_id": "claude-sonnet-4@20250514"
+        anthropic_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api.anthropic.com",
+                    "api_key": "test-key",
+                    "model_id": "claude-sonnet-4@20250514",
+                }
             }
-        })
+        )
 
         provider = detect_provider(anthropic_config)
         assert isinstance(provider, AnthropicProvider)
@@ -66,14 +71,16 @@ class TestProviderDetection:
 
     def test_detect_rest_provider(self, test_config):
         """Detect REST provider from config with endpoint_pattern."""
-        rest_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://llm-api.example.com",
-                "api_key": "test-key",
-                "model_id": "custom-model",
-                "endpoint_pattern": "{api_url}/v1/messages"
+        rest_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://llm-api.example.com",
+                    "api_key": "test-key",
+                    "model_id": "custom-model",
+                    "endpoint_pattern": "{api_url}/v1/messages",
+                }
             }
-        })
+        )
 
         provider = detect_provider(rest_config)
         assert isinstance(provider, RESTProvider)
@@ -81,13 +88,15 @@ class TestProviderDetection:
 
     def test_detect_custom_gateway_provider(self, test_config):
         """Detect custom gateway provider from config."""
-        gateway_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://gateway.internal.redhat.com",
-                "model_id": "claude-sonnet",
-                "custom_gateway": True
+        gateway_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://gateway.internal.redhat.com",
+                    "model_id": "claude-sonnet",
+                    "custom_gateway": True,
+                }
             }
-        })
+        )
 
         provider = detect_provider(gateway_config)
         assert isinstance(provider, CustomGatewayProvider)
@@ -95,12 +104,14 @@ class TestProviderDetection:
 
     def test_detect_vertex_provider_default(self, test_config):
         """Vertex provider is default when no other config matches."""
-        vertex_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://vertex.googleapis.com",
-                "model_id": "claude-sonnet"
+        vertex_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://vertex.googleapis.com",
+                    "model_id": "claude-sonnet",
+                }
             }
-        })
+        )
 
         provider = detect_provider(vertex_config)
         assert isinstance(provider, VertexProvider)
@@ -112,13 +123,15 @@ class TestProviderTokenResolution:
 
     def test_anthropic_provider_resolves_token(self):
         """Anthropic provider resolves token from config."""
-        anthropic_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api.anthropic.com",
-                "api_key": "sk-test-key-12345",
-                "model_id": "claude-sonnet"
+        anthropic_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api.anthropic.com",
+                    "api_key": "sk-test-key-12345",
+                    "model_id": "claude-sonnet",
+                }
             }
-        })
+        )
 
         provider = AnthropicProvider()
         token = provider.resolve_token(anthropic_config)
@@ -128,13 +141,15 @@ class TestProviderTokenResolution:
 
     def test_rest_provider_resolves_token(self):
         """REST provider resolves token from config."""
-        rest_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://llm-api.example.com",
-                "api_key": "bearer-token-xyz",
-                "model_id": "custom"
+        rest_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://llm-api.example.com",
+                    "api_key": "bearer-token-xyz",
+                    "model_id": "custom",
+                }
             }
-        })
+        )
 
         provider = RESTProvider()
         token = provider.resolve_token(rest_config)
@@ -144,13 +159,15 @@ class TestProviderTokenResolution:
 
     def test_anthropic_provider_missing_token_raises(self):
         """Anthropic provider raises error when token is missing."""
-        anthropic_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api.anthropic.com",
-                "api_key": "",  # No key
-                "model_id": "claude-sonnet"
+        anthropic_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api.anthropic.com",
+                    "api_key": "",  # No key
+                    "model_id": "claude-sonnet",
+                }
             }
-        })
+        )
 
         provider = AnthropicProvider()
         with pytest.raises(RuntimeError):
@@ -164,13 +181,15 @@ class TestProviderEndpointResolution:
 
     def test_anthropic_provider_resolves_endpoint(self):
         """Anthropic provider resolves endpoint URL."""
-        anthropic_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api.anthropic.com",
-                "api_key": "test-key",
-                "model_id": "claude-sonnet"
+        anthropic_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api.anthropic.com",
+                    "api_key": "test-key",
+                    "model_id": "claude-sonnet",
+                }
             }
-        })
+        )
 
         provider = AnthropicProvider()
         endpoint = provider.resolve_endpoint(anthropic_config)
@@ -180,14 +199,16 @@ class TestProviderEndpointResolution:
 
     def test_rest_provider_resolves_endpoint_with_pattern(self):
         """REST provider uses endpoint_pattern for URL."""
-        rest_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://llm-api.example.com",
-                "api_key": "token",
-                "model_id": "custom-model",
-                "endpoint_pattern": "{api_url}/v1/messages?model={model_id}"
+        rest_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://llm-api.example.com",
+                    "api_key": "token",
+                    "model_id": "custom-model",
+                    "endpoint_pattern": "{api_url}/v1/messages?model={model_id}",
+                }
             }
-        })
+        )
 
         provider = RESTProvider()
         endpoint = provider.resolve_endpoint(rest_config)
@@ -198,13 +219,15 @@ class TestProviderEndpointResolution:
 
     def test_rest_provider_resolves_endpoint_without_pattern(self):
         """REST provider uses api_url when no pattern specified."""
-        rest_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://llm-api.example.com/v1/messages",
-                "api_key": "token",
-                "model_id": "custom"
+        rest_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://llm-api.example.com/v1/messages",
+                    "api_key": "token",
+                    "model_id": "custom",
+                }
             }
-        })
+        )
 
         provider = RESTProvider()
         endpoint = provider.resolve_endpoint(rest_config)
@@ -216,74 +239,82 @@ class TestProviderEndpointResolution:
 class TestMultiProviderWorkflow:
     """Test workflows with different providers."""
 
-    def test_file_selection_with_custom_provider(self, session, small_must_gather, mock_llm_api):
+    def test_file_selection_with_custom_provider(
+        self, session, small_must_gather, mock_llm_api
+    ):
         """File selection works with custom provider in config."""
-        custom_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://custom-llm.example.com",
-                "api_key": "custom-key",
-                "model_id": "custom-model",
-                "max_tokens": 4096,
-                "endpoint_pattern": "{api_url}/v1/messages"
+        custom_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://custom-llm.example.com",
+                    "api_key": "custom-key",
+                    "model_id": "custom-model",
+                    "max_tokens": 4096,
+                    "endpoint_pattern": "{api_url}/v1/messages",
+                }
             }
-        })
+        )
 
         result = intelliaide.select_files(
             session=session,
             query="Pod failures",
             must_gather_root=small_must_gather,
-            config=custom_config
+            config=custom_config,
         )
 
         assert result is not None
         print("✅ File selection works with custom REST provider")
 
-    def test_analyze_data_with_custom_provider(self, session, small_must_gather, test_config):
+    def test_analyze_data_with_custom_provider(
+        self, session, small_must_gather, test_config
+    ):
         """Data analysis works with custom provider."""
-        custom_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://custom-gateway.internal.com",
-                "model_id": "internal-model",
-                "custom_gateway": True
+        custom_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://custom-gateway.internal.com",
+                    "model_id": "internal-model",
+                    "custom_gateway": True,
+                }
             }
-        })
+        )
 
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         result = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=custom_config
+            session=session, files=file_paths, config=custom_config
         )
 
         assert result is not None
         print("✅ Data analysis works with custom gateway provider")
 
-    def test_chain_of_events_with_different_provider(self, session, small_must_gather, test_config):
+    def test_chain_of_events_with_different_provider(
+        self, session, small_must_gather, test_config
+    ):
         """Chain of events works with different provider config."""
-        provider_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api.anthropic.com",
-                "api_key": "sk-test-key",
-                "model_id": "claude-sonnet"
+        provider_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api.anthropic.com",
+                    "api_key": "sk-test-key",
+                    "model_id": "claude-sonnet",
+                }
             }
-        })
+        )
 
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=provider_config
+            session=session, files=file_paths, config=provider_config
         )
 
         result = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         assert result is not None
@@ -291,30 +322,30 @@ class TestMultiProviderWorkflow:
 
     def test_rca_with_different_provider(self, session, small_must_gather, test_config):
         """RCA works with different provider configuration."""
-        provider_config = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://custom-api.example.com",
-                "api_key": "custom-key",
-                "model_id": "custom-llm",
-                "endpoint_pattern": "{api_url}/inference"
+        provider_config = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://custom-api.example.com",
+                    "api_key": "custom-key",
+                    "model_id": "custom-llm",
+                    "endpoint_pattern": "{api_url}/inference",
+                }
             }
-        })
+        )
 
         mg_path = Path(small_must_gather)
         yaml_files = list(mg_path.glob("namespaces/*/core/pods/*.yaml"))[:3]
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         analysis = intelliaide.analyze_data(
-            session=session,
-            files=file_paths,
-            config=provider_config
+            session=session, files=file_paths, config=provider_config
         )
 
         result = intelliaide.perform_rca(
             session=session,
             analysis=analysis,
             config=provider_config,
-            query="What caused the pod failures?"
+            query="What caused the pod failures?",
         )
 
         assert result is not None
@@ -326,19 +357,18 @@ class TestProviderCompatibility:
 
     def test_provider_protocol_implementation(self):
         """All providers implement the LLMProvider protocol."""
-        from intelliaide.llm.auth import LLMProvider
 
         providers = [
             VertexProvider(),
             AnthropicProvider(),
             RESTProvider(),
-            CustomGatewayProvider()
+            CustomGatewayProvider(),
         ]
 
         for provider in providers:
             # Check that provider implements protocol methods
-            assert hasattr(provider, 'resolve_token')
-            assert hasattr(provider, 'resolve_endpoint')
+            assert hasattr(provider, "resolve_token")
+            assert hasattr(provider, "resolve_endpoint")
             assert callable(provider.resolve_token)
             assert callable(provider.resolve_endpoint)
 
@@ -351,8 +381,27 @@ class TestProviderCompatibility:
         file_paths = [str(f.relative_to(mg_path)) for f in yaml_files]
 
         providers_to_test = [
-            ("anthropic", {"claude": {"api_url": "https://api.anthropic.com", "api_key": "test", "model_id": "test-model"}}),
-            ("rest", {"claude": {"api_url": "https://api.example.com", "api_key": "test", "model_id": "test-model", "endpoint_pattern": "{api_url}/v1"}}),
+            (
+                "anthropic",
+                {
+                    "claude": {
+                        "api_url": "https://api.anthropic.com",
+                        "api_key": "test",
+                        "model_id": "test-model",
+                    }
+                },
+            ),
+            (
+                "rest",
+                {
+                    "claude": {
+                        "api_url": "https://api.example.com",
+                        "api_key": "test",
+                        "model_id": "test-model",
+                        "endpoint_pattern": "{api_url}/v1",
+                    }
+                },
+            ),
         ]
 
         results = []
@@ -360,33 +409,37 @@ class TestProviderCompatibility:
             config = intelliaide.IntelliAideConfig.from_dict(config_dict)
 
             result = intelliaide.analyze_data(
-                session=session,
-                files=file_paths,
-                config=config
+                session=session, files=file_paths, config=config
             )
 
             results.append(result)
             assert result is not None
 
-        print(f"✅ Successfully used {len(results)} different providers in same session")
+        print(
+            f"✅ Successfully used {len(results)} different providers in same session"
+        )
 
     def test_provider_config_isolation(self):
         """Different provider configs don't interfere with each other."""
-        config1 = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api1.example.com",
-                "api_key": "key1",
-                "model_id": "model1"
+        config1 = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api1.example.com",
+                    "api_key": "key1",
+                    "model_id": "model1",
+                }
             }
-        })
+        )
 
-        config2 = intelliaide.IntelliAideConfig.from_dict({
-            "claude": {
-                "api_url": "https://api2.example.com",
-                "api_key": "key2",
-                "model_id": "model2"
+        config2 = intelliaide.IntelliAideConfig.from_dict(
+            {
+                "claude": {
+                    "api_url": "https://api2.example.com",
+                    "api_key": "key2",
+                    "model_id": "model2",
+                }
             }
-        })
+        )
 
         # Each config should be independent
         assert config1.api_url != config2.api_url

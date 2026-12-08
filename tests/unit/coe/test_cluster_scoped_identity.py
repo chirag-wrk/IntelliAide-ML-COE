@@ -109,12 +109,8 @@ class TestNamespacedKindsUnaffected(unittest.TestCase):
     """Regression guard: namespaced kinds must behave exactly as before."""
 
     def test_pod_keeps_its_namespace(self):
-        enriched = step2_run(
-            [_event("Pod", "pod-a", "uid-p", "my-namespace")], {}
-        )
-        self.assertTrue(
-            enriched[0]["entity_key"].startswith("my-namespace/Pod/pod-a")
-        )
+        enriched = step2_run([_event("Pod", "pod-a", "uid-p", "my-namespace")], {})
+        self.assertTrue(enriched[0]["entity_key"].startswith("my-namespace/Pod/pod-a"))
         self.assertNotIn("cluster/", enriched[0]["entity_key"])
 
     def test_pods_in_different_namespaces_stay_separate(self):

@@ -12,14 +12,13 @@ Input:  Dict[str, List[dict]] -- entity buckets from step3
 Output: List[dict] -- cluster records
 """
 
-import re
-from collections import defaultdict
-from typing import List, Dict, Any, Tuple
+from typing import Any, Dict, List, Tuple
 
 try:
     from drain3 import TemplateMiner
-    from drain3.template_miner_config import TemplateMinerConfig
     from drain3.masking import MaskingInstruction
+    from drain3.template_miner_config import TemplateMinerConfig
+
     DRAIN3_AVAILABLE = True
 except ImportError:
     DRAIN3_AVAILABLE = False
@@ -28,6 +27,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Helpers copied from Version_V1 ML_YAML_CLASSIFICATION.py, adapted
 # ---------------------------------------------------------------------------
+
 
 def _flatten_event_to_string(event: dict) -> str:
     """Flatten an enriched event dict into a single string for Drain3.
@@ -86,7 +86,9 @@ def _create_drain3_miner(cfg_drain3: dict) -> "TemplateMiner":
     return TemplateMiner(config=config)
 
 
-def _extract_drain3_results(miner: "TemplateMiner") -> Tuple[Dict[int, int], List[dict]]:
+def _extract_drain3_results(
+    miner: "TemplateMiner",
+) -> Tuple[Dict[int, int], List[dict]]:
     """Extract cluster sizes and template list from miner (Version_V1 pattern)."""
     cluster_sizes: Dict[int, int] = {}
     template_list: List[dict] = []
@@ -118,18 +120,14 @@ def _extract_drain3_results(miner: "TemplateMiner") -> Tuple[Dict[int, int], Lis
     return cluster_sizes, template_list
 
 
-def run(
-    buckets: Dict[str, List[Dict[str, Any]]], cfg: dict
-) -> List[Dict[str, Any]]:
+def run(buckets: Dict[str, List[Dict[str, Any]]], cfg: dict) -> List[Dict[str, Any]]:
     """Run Drain3 clustering on entity-bucketed events.
 
     Returns list of cluster dicts:
         cluster_key, entity_key, reason, template_id, template, events
     """
     if not DRAIN3_AVAILABLE:
-        raise ImportError(
-            "drain3 not installed. pip install drain3"
-        )
+        raise ImportError("drain3 not installed. pip install drain3")
 
     cfg_drain3 = cfg.get("step4_cluster", {}).get("drain3", {})
     miner = _create_drain3_miner(cfg_drain3)

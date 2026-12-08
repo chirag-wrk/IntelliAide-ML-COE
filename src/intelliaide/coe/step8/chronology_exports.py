@@ -28,9 +28,7 @@ def build_ra_pods_document(full_document: dict) -> dict:
     if not isinstance(ra, dict):
         raise ValueError("requires_attention must be a dict")
     pod_ra = {
-        key: value
-        for key, value in ra.items()
-        if kind_from_entity_key(key) == "Pod"
+        key: value for key, value in ra.items() if kind_from_entity_key(key) == "Pod"
     }
 
     out: Dict[str, Any] = {"requires_attention": pod_ra}

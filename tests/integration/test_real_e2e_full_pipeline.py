@@ -10,10 +10,13 @@ Run with:
     export GCP_PROJECT_ID="itpc-ca-b69e82dfde"
     pytest tests/integration/test_real_e2e_full_pipeline.py -v -m real_llm
 """
-import pytest
-import intelliaide
-from pathlib import Path
+
 from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+import intelliaide
 
 
 @pytest.fixture
@@ -46,7 +49,9 @@ def prashanth_dump():
 class TestRealE2EFullPipeline:
     """E2E pipeline tests with REAL Vertex AI LLM and Prashanth dump."""
 
-    def test_complete_pipeline_pod_issues_real_llm(self, session, prashanth_dump, real_vertex_config):
+    def test_complete_pipeline_pod_issues_real_llm(
+        self, session, prashanth_dump, real_vertex_config
+    ):
         """Full pipeline: select_files → analyze_data → chain_of_events → perform_rca.
 
         REAL: Vertex AI LLM + Prashanth dump + ML classification
@@ -54,10 +59,12 @@ class TestRealE2EFullPipeline:
         Problem: Pod CrashLoopBackOff errors
         Expected: LLM selects pod-related files, analysis detects issues, RCA explains cause
         """
-        print("\n" + "="*80)
+        print("\n" + "=" * 80)
         print("TEST 1: FULL PIPELINE - POD ISSUES")
-        print("="*80)
-        print(f"[REAL LLM] Vertex AI project: {real_vertex_config.raw.get('claude', {}).get('api_url', 'N/A')[:60]}...")
+        print("=" * 80)
+        print(
+            f"[REAL LLM] Vertex AI project: {real_vertex_config.raw.get('claude', {}).get('api_url', 'N/A')[:60]}..."
+        )
         print(f"[REAL DUMP] Source: {prashanth_dump}")
 
         query = "Pod CrashLoopBackOff errors in cluster"
@@ -71,19 +78,27 @@ class TestRealE2EFullPipeline:
             session=session,
             query=query,
             must_gather_root=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
         select_time = (datetime.now() - start_time).total_seconds()
-        print(f"[RESULT] Selected {len(file_selection.get('files', []))} files in {select_time:.1f}s")
-        print(f"[TOKENS] Input: {file_selection.get('input_tokens', 0)}, Output: {file_selection.get('output_tokens', 0)}")
+        print(
+            f"[RESULT] Selected {len(file_selection.get('files', []))} files in {select_time:.1f}s"
+        )
+        print(
+            f"[TOKENS] Input: {file_selection.get('input_tokens', 0)}, Output: {file_selection.get('output_tokens', 0)}"
+        )
 
         # Validate real LLM call happened
-        assert file_selection.get('input_tokens', 0) > 0, "No input tokens - LLM not called"
-        assert file_selection.get('output_tokens', 0) > 0, "No output tokens - LLM not called"
-        assert len(file_selection.get('files', [])) > 0, "No files selected"
+        assert file_selection.get("input_tokens", 0) > 0, (
+            "No input tokens - LLM not called"
+        )
+        assert file_selection.get("output_tokens", 0) > 0, (
+            "No output tokens - LLM not called"
+        )
+        assert len(file_selection.get("files", [])) > 0, "No files selected"
 
-        selected_files = file_selection['files']
+        selected_files = file_selection["files"]
 
         # Step 2: ANALYZE DATA (real ML classification)
         print("\n[STEP 2] Analyzing data with ML classification...")
@@ -93,7 +108,7 @@ class TestRealE2EFullPipeline:
             session=session,
             files=selected_files,
             must_gather_path=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
         analyze_time = (datetime.now() - start_time).total_seconds()
@@ -107,8 +122,8 @@ class TestRealE2EFullPipeline:
         start_time = datetime.now()
 
         chronology = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         chrono_time = (datetime.now() - start_time).total_seconds()
@@ -124,7 +139,7 @@ class TestRealE2EFullPipeline:
             session=session,
             analysis=analysis,
             config=real_vertex_config,
-            query=f"{query}. Based on the analysis, explain the root cause."
+            query=f"{query}. Based on the analysis, explain the root cause.",
         )
 
         rca_time = (datetime.now() - start_time).total_seconds()
@@ -135,12 +150,14 @@ class TestRealE2EFullPipeline:
 
         if isinstance(rca, dict):
             print(f"[RCA] Keys: {list(rca.keys())}")
-            if 'root_cause' in rca:
+            if "root_cause" in rca:
                 print(f"[RCA] Root cause: {str(rca['root_cause'])[:150]}...")
-            if 'input_tokens' in rca:
-                print(f"[TOKENS] RCA - Input: {rca.get('input_tokens', 0)}, Output: {rca.get('output_tokens', 0)}")
-                assert rca.get('input_tokens', 0) > 0, "RCA: No input tokens"
-                assert rca.get('output_tokens', 0) > 0, "RCA: No output tokens"
+            if "input_tokens" in rca:
+                print(
+                    f"[TOKENS] RCA - Input: {rca.get('input_tokens', 0)}, Output: {rca.get('output_tokens', 0)}"
+                )
+                assert rca.get("input_tokens", 0) > 0, "RCA: No input tokens"
+                assert rca.get("output_tokens", 0) > 0, "RCA: No output tokens"
 
         # Summary
         total_time = select_time + analyze_time + chrono_time + rca_time
@@ -149,16 +166,18 @@ class TestRealE2EFullPipeline:
         print(f"  - Analysis: {analyze_time:.1f}s")
         print(f"  - Chronology: {chrono_time:.1f}s")
         print(f"  - RCA: {rca_time:.1f}s")
-        print("="*80)
+        print("=" * 80)
 
-    def test_complete_pipeline_network_issues_real_llm(self, session, prashanth_dump, real_vertex_config):
+    def test_complete_pipeline_network_issues_real_llm(
+        self, session, prashanth_dump, real_vertex_config
+    ):
         """Full pipeline for network/networking problems.
 
         Different problem category to test diverse file selection
         """
-        print("\n" + "="*80)
+        print("\n" + "=" * 80)
         print("TEST 2: FULL PIPELINE - NETWORK ISSUES")
-        print("="*80)
+        print("=" * 80)
 
         query = "Network connectivity failures between pods and services"
 
@@ -168,11 +187,11 @@ class TestRealE2EFullPipeline:
             session=session,
             query=query,
             must_gather_root=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
-        assert file_selection.get('input_tokens', 0) > 0, "No LLM call"
-        files = file_selection.get('files', [])
+        assert file_selection.get("input_tokens", 0) > 0, "No LLM call"
+        files = file_selection.get("files", [])
         assert len(files) > 0, "No files selected"
         print(f"[SELECTED] {len(files)} files")
 
@@ -182,7 +201,7 @@ class TestRealE2EFullPipeline:
             session=session,
             files=files,
             must_gather_path=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
         assert len(analysis) > 0, "No analysis"
@@ -190,8 +209,8 @@ class TestRealE2EFullPipeline:
 
         # Step 3: Chronology
         chronology = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
         print(f"[CHRONOLOGY] {len(chronology)} events")
 
@@ -201,21 +220,23 @@ class TestRealE2EFullPipeline:
             session=session,
             analysis=analysis,
             config=real_vertex_config,
-            query=f"{query}. Provide root cause analysis."
+            query=f"{query}. Provide root cause analysis.",
         )
 
         assert rca is not None
         print("[RCA] ✅ Generated successfully")
-        print("="*80)
+        print("=" * 80)
 
-    def test_complete_pipeline_storage_issues_real_llm(self, session, prashanth_dump, real_vertex_config):
+    def test_complete_pipeline_storage_issues_real_llm(
+        self, session, prashanth_dump, real_vertex_config
+    ):
         """Full pipeline for storage/PersistentVolume issues.
 
         Tests storage-specific file selection patterns
         """
-        print("\n" + "="*80)
+        print("\n" + "=" * 80)
         print("TEST 3: FULL PIPELINE - STORAGE ISSUES")
-        print("="*80)
+        print("=" * 80)
 
         query = "PersistentVolume and PersistentVolumeClaim mount failures"
 
@@ -224,11 +245,11 @@ class TestRealE2EFullPipeline:
             session=session,
             query=query,
             must_gather_root=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
-        assert file_selection.get('input_tokens', 0) > 0
-        files = file_selection.get('files', [])
+        assert file_selection.get("input_tokens", 0) > 0
+        files = file_selection.get("files", [])
         assert len(files) > 0
         print(f"[SELECTED] {len(files)} files")
 
@@ -236,15 +257,15 @@ class TestRealE2EFullPipeline:
             session=session,
             files=files,
             must_gather_path=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
         assert len(analysis) > 0
         print(f"[ANALYZED] {len(analysis)} files")
 
         chronology = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         print(f"[CHRONOLOGY] {len(chronology)} events")
@@ -253,21 +274,23 @@ class TestRealE2EFullPipeline:
             session=session,
             analysis=analysis,
             config=real_vertex_config,
-            query="What is causing storage mount failures?"
+            query="What is causing storage mount failures?",
         )
 
         assert rca is not None
         print("[RCA] ✅ Generated")
-        print("="*80)
+        print("=" * 80)
 
-    def test_complete_pipeline_operator_degraded_real_llm(self, session, prashanth_dump, real_vertex_config):
+    def test_complete_pipeline_operator_degraded_real_llm(
+        self, session, prashanth_dump, real_vertex_config
+    ):
         """Full pipeline for cluster operator degradation issues.
 
         Tests operator monitoring and status files
         """
-        print("\n" + "="*80)
+        print("\n" + "=" * 80)
         print("TEST 4: FULL PIPELINE - OPERATOR ISSUES")
-        print("="*80)
+        print("=" * 80)
 
         query = "Cluster operators in degraded state and why they are degraded"
 
@@ -276,11 +299,11 @@ class TestRealE2EFullPipeline:
             session=session,
             query=query,
             must_gather_root=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
-        assert file_selection.get('input_tokens', 0) > 0
-        files = file_selection.get('files', [])
+        assert file_selection.get("input_tokens", 0) > 0
+        files = file_selection.get("files", [])
         assert len(files) > 0
         print(f"[SELECTED] {len(files)} files")
 
@@ -288,15 +311,15 @@ class TestRealE2EFullPipeline:
             session=session,
             files=files,
             must_gather_path=prashanth_dump,
-            config=real_vertex_config
+            config=real_vertex_config,
         )
 
         assert len(analysis) > 0
         print(f"[ANALYZED] {len(analysis)} files")
 
         chronology = intelliaide.chain_of_events(
-            yaml_payload=analysis.get('data', {}),
-            log_entries=analysis.get('log_entries', [])
+            yaml_payload=analysis.get("data", {}),
+            log_entries=analysis.get("log_entries", []),
         )
 
         print(f"[CHRONOLOGY] {len(chronology)} events")
@@ -305,9 +328,9 @@ class TestRealE2EFullPipeline:
             session=session,
             analysis=analysis,
             config=real_vertex_config,
-            query="Explain which operators are degraded and why."
+            query="Explain which operators are degraded and why.",
         )
 
         assert rca is not None
         print("[RCA] ✅ Generated")
-        print("="*80)
+        print("=" * 80)

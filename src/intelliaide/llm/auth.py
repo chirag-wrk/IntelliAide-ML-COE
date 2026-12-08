@@ -13,14 +13,14 @@ provides the interface and registry; no behavior change for the current
 Vertex code path.
 """
 
-from typing import Any, Dict, Protocol, runtime_checkable
+from typing import Dict, Protocol, runtime_checkable
 
 from intelliaide.config import IntelliAideConfig
-
 
 # ---------------------------------------------------------------------------
 # Provider Protocol
 # ---------------------------------------------------------------------------
+
 
 @runtime_checkable
 class LLMProvider(Protocol):
@@ -38,6 +38,7 @@ class LLMProvider(Protocol):
 # ---------------------------------------------------------------------------
 # Built-in providers
 # ---------------------------------------------------------------------------
+
 
 class VertexProvider:
     """GCP Vertex AI via google-auth ADC or gcloud CLI."""
@@ -125,8 +126,7 @@ def get_provider(name: str) -> LLMProvider:
     """Look up a registered provider by name."""
     if name not in _PROVIDERS:
         raise KeyError(
-            f"Unknown LLM provider {name!r}. "
-            f"Available: {list(_PROVIDERS.keys())}"
+            f"Unknown LLM provider {name!r}. Available: {list(_PROVIDERS.keys())}"
         )
     return _PROVIDERS[name]
 
