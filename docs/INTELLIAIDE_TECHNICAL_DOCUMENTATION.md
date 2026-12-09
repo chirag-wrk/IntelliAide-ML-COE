@@ -296,7 +296,7 @@ Or CLI: `python -m intelliaide.coe.step8.html_report --input chronology_chains.j
 | Single events YAML file or glob string              | Used as-is                   |
 
 
-Pipeline is fixed to **hybrid clustering + Markov chains** (not configurable on the public API). Report exports run in **step 8** (`step8_reports` in config).
+Pipeline is fixed to **hybrid clustering + n-gram sequence mining** (not configurable on the public API). Report exports run in **step 8** (`step8_reports` in config).
 
 `perform_rca()` / `generate_causal_dag()` / `continue_with_feedback()`:
 

@@ -1,8 +1,8 @@
 """
 Step 6 -- Shared chain-building utilities.
 
-Functions from the flowchart that are shared across both
-Markov and Sequence Mining branches:
+Functions from the flowchart used by the step 6 chain-building
+branch (``branch_sequence_mining``):
   - sort_by_timestamp()
   - dedupe_consecutive()
   - build_entity_chain()
@@ -72,7 +72,7 @@ def build_entity_chain(
 ) -> List[Tuple[str, str, str]]:
     """Convert deduped merged records into a simple (reason, first_seen, cluster_key) sequence.
 
-    This is the canonical chain representation used by both
-    Markov and Sequence Mining branches.
+    This is the canonical chain representation used by the step 6
+    sequence-mining branch.
     """
     return [(r["reason"], r["first_seen"], r["cluster_key"]) for r in deduped_records]
