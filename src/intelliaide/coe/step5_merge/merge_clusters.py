@@ -9,7 +9,7 @@ For each cluster_key, aggregate:
   - total_count:    sum of event counts
   - first_seen:     min timestamp
   - last_seen:      max timestamp
-  - sample_message: one representative message
+  - sample_message: the plain Kubernetes message of one representative event
 
 Input:  List[dict] -- cluster records from step4
 Output: List[dict] -- merged cluster summaries
@@ -50,7 +50,15 @@ def run(clusters: List[Dict[str, Any]], cfg: dict) -> List[Dict[str, Any]]:
         first_seen = min(timestamps).isoformat() if timestamps else ""
         last_seen = max(timestamps).isoformat() if timestamps else ""
 
-        sample = events[0].get("text", "") or events[0].get("masked_text", "")
+        # The plain Kubernetes message, not the step-2 mining text: ``text``
+        # is "<reason> <message>" (the reason is a structured anchor for
+        # Drain3), so reusing it here duplicated the reason in reports and
+        # in the exported JSON whenever the message also starts with it.
+        sample = (
+            events[0].get("message", "")
+            or events[0].get("masked_text", "")
+            or events[0].get("text", "")
+        )
 
         # Provenance for cluster-state derived rows. "approximate" marks a
         # value inferred from a point-in-time snapshot rather than an
