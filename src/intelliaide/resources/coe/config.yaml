@@ -82,9 +82,7 @@ step5_merge:
   # no user-facing options needed for POC
 
 step6_chains:
-  method: "markov"          # markov | sequence_mining (library default: markov)
-  markov:
-    smoothing: 0.01
+  method: "sequence_mining"  # n-gram frequency mining (library default)
   sequence_mining:
     ngram_sizes: [2, 3]       # bigrams + trigrams
     min_support: 2            # min entities exhibiting an n-gram

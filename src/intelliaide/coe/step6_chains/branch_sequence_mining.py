@@ -210,7 +210,7 @@ def run(merged: List[Dict[str, Any]], cfg: dict) -> Dict[str, Any]:
     # Shared helpers: sort → dedupe → build chain tuples
     sorted_groups = sort_by_timestamp(merged)
     entity_seqs: Dict[str, List[Tuple[str, str, str]]] = {}
-    # Same deduped_lookup pattern as branch_markov (composite cluster_key after merge).
+    # Deduped rows are looked up by cluster_key (keys are composite after merge).
     deduped_lookup: Dict[str, Dict[str, Any]] = {}
     for ek, recs in sorted_groups.items():
         deduped = dedupe_consecutive(recs)

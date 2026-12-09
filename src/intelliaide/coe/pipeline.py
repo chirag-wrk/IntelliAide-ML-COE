@@ -6,11 +6,11 @@ their status blocks into normalised events, so steps 2–8 serve both
 collected events and cluster state from one code path.
 
 Branch selection mirrors the upstream Chronology-builder: step 4 accepts
-``drain3`` / ``hdbscan`` / ``hybrid`` and step 6 accepts ``markov`` /
+``drain3`` / ``hdbscan`` / ``hybrid`` and step 6 accepts
 ``sequence_mining``. The packaged config keeps the library defaults
-(hybrid + markov), which need no dependency beyond drain3. Branch modules
-are imported lazily so selecting one never costs an unused import — the
-hdbscan branch needs the optional ``intelliaide[hdbscan]`` extra.
+(hybrid + sequence_mining), which need no dependency beyond drain3. Branch
+modules are imported lazily so selecting one never costs an unused import —
+the hdbscan branch needs the optional ``intelliaide[hdbscan]`` extra.
 """
 
 from __future__ import annotations
@@ -49,7 +49,6 @@ STEP4_BRANCHES = {
 }
 
 STEP6_BRANCHES = {
-    "markov": "intelliaide.coe.step6_chains.branch_markov",
     "sequence_mining": "intelliaide.coe.step6_chains.branch_sequence_mining",
 }
 
@@ -57,7 +56,7 @@ STEP6_BRANCHES = {
 _BRANCH_EXTRAS = {"hdbscan": "intelliaide[hdbscan]"}
 
 DEFAULT_STEP4_METHOD = "hybrid"
-DEFAULT_STEP6_METHOD = "markov"
+DEFAULT_STEP6_METHOD = "sequence_mining"
 
 
 def _load_branch(method: str, branches: Dict[str, str], step: str) -> ModuleType:
