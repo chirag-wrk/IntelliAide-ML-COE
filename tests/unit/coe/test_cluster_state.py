@@ -253,8 +253,20 @@ class TestClusterVersionNormalisation(unittest.TestCase):
                 "uid-v",
                 {
                     "conditions": [
-                        _cond("Failing", "True", "2025-01-01T10:00:00Z", "boom"),
-                        _cond("Upgradeable", "False", "2025-01-01T09:00:00Z", "ack"),
+                        _cond(
+                            "Failing",
+                            "True",
+                            "2025-01-01T10:00:00Z",
+                            "boom",
+                            "UpdatePayloadFailed",
+                        ),
+                        _cond(
+                            "Upgradeable",
+                            "False",
+                            "2025-01-01T09:00:00Z",
+                            "ack",
+                            "AdminAckRequired",
+                        ),
                     ],
                 },
             )
@@ -262,6 +274,34 @@ class TestClusterVersionNormalisation(unittest.TestCase):
         events, _idx, _rep = pcs.run(docs)
         self.assertIn("ClusterVersionFailing", _reasons(events))
         self.assertIn("ClusterNotUpgradeable", _reasons(events))
+        # The condition's own reason is surfaced, not assumed.
+        self.assertIn(
+            "(AdminAckRequired)",
+            _by_reason(events, "ClusterNotUpgradeable")["message"],
+        )
+        self.assertIn(
+            "(UpdatePayloadFailed)",
+            _by_reason(events, "ClusterVersionFailing")["message"],
+        )
+
+    def test_not_upgradeable_without_reason_says_unknown(self):
+        docs = [
+            _doc(
+                "ClusterVersion",
+                "version",
+                "uid-v",
+                {
+                    "conditions": [
+                        _cond("Upgradeable", "False", "2025-01-01T09:00:00Z", "ack"),
+                    ],
+                },
+            )
+        ]
+        events, _idx, _rep = pcs.run(docs)
+        self.assertIn(
+            "(unknown)",
+            _by_reason(events, "ClusterNotUpgradeable")["message"],
+        )
 
     def test_events_are_time_ordered(self):
         docs = [
@@ -542,6 +582,52 @@ class TestMachineConfigPoolNormalisation(unittest.TestCase):
         events, _idx, _rep = pcs.run(docs)
         self.assertEqual(
             _by_reason(events, "MachineConfigPoolDegraded")["type"], "Warning"
+        )
+
+    def test_degraded_count_without_condition_is_warning(self):
+        """degradedMachineCount > 0 is an active operation by itself."""
+        docs = [
+            _doc(
+                "MachineConfigPool",
+                "master",
+                "uid-p",
+                {
+                    "machineCount": 3,
+                    "updatedMachineCount": 1,
+                    "readyMachineCount": 1,
+                    "degradedMachineCount": 2,
+                    "conditions": [
+                        _cond("Updating", "True", "2025-01-01T10:00:00Z"),
+                        _cond("Degraded", "False", "2025-01-01T09:00:00Z"),
+                    ],
+                },
+            )
+        ]
+        events, _idx, _rep = pcs.run(docs)
+        event = _by_reason(events, "MachineConfigPoolDegraded")
+        self.assertEqual(event["type"], "Warning")
+        self.assertIn("2 machine(s)", event["message"])
+        # Timing inferred from the rollout transition, not an observed one.
+        self.assertEqual(event["_synthetic_confidence"], "approximate")
+        self.assertEqual(event["firstTimestamp"], "2025-01-01T10:00:00Z")
+
+    def test_updated_pool_message_includes_ready_count(self):
+        docs = [
+            _doc(
+                "MachineConfigPool",
+                "master",
+                "uid-p",
+                {
+                    "machineCount": 3,
+                    "updatedMachineCount": 3,
+                    "readyMachineCount": 3,
+                    "conditions": [_cond("Updated", "True", "2025-01-01T10:00:00Z")],
+                },
+            )
+        ]
+        events, _idx, _rep = pcs.run(docs)
+        self.assertIn(
+            "3 ready", _by_reason(events, "MachineConfigPoolUpdated")["message"]
         )
 
     def test_false_conditions_emit_nothing(self):

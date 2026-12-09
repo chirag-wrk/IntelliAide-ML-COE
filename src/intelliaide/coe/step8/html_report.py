@@ -8,6 +8,7 @@ import html
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -401,6 +402,75 @@ def gather_cluster_state(
     )
 
 
+# Step 1's cluster-state parser anchors the version in the upgrade reasons
+# (ClusterUpgradeStarted_4.19.18) so template mining keeps upgrades apart;
+# the report reuses that convention to pair start and completion steps.
+_UPGRADE_STEP_RE = re.compile(
+    r"^ClusterUpgrade(?P<phase>Started|Completed|Partial)_(?P<version>\d.+)$"
+)
+
+
+def upgrade_history_rows(scenarios: list[Scenario]) -> list[dict]:
+    """Derive upgrade-history rows from ClusterVersion chain steps.
+
+    Each row pairs ``ClusterUpgradeStarted_<version>`` with its
+    ``ClusterUpgradeCompleted_<version>`` / ``ClusterUpgradePartial_<version>``
+    step. A version with no completion step never finished (in flight or
+    abandoned) and renders an empty completion cell. Newest first.
+    """
+    rows: dict[str, dict] = {}
+    for scenario in scenarios:
+        for tier in TIERS:
+            for key, record in scenario.document.get(tier, {}).items():
+                if kind_from_entity_key(key) != "ClusterVersion":
+                    continue
+                for step in record.get("chain", []):
+                    match = _UPGRADE_STEP_RE.match(str(step.get("reason", "")))
+                    if not match:
+                        continue
+                    version = match.group("version")
+                    row = rows.setdefault(
+                        version,
+                        {
+                            "version": version,
+                            "state": "",
+                            "started": "",
+                            "completed": "",
+                        },
+                    )
+                    if match.group("phase") == "Started":
+                        row["started"] = row["started"] or str(
+                            step.get("first_seen") or ""
+                        )
+                    else:
+                        row["state"] = match.group("phase")
+                        row["completed"] = row["completed"] or str(
+                            step.get("first_seen") or ""
+                        )
+    return sorted(
+        rows.values(),
+        key=lambda row: row["started"] or row["completed"] or "",
+        reverse=True,
+    )
+
+
+def _upgrade_history_html(rows: list[dict]) -> str:
+    parts = [
+        '<table class="detail"><thead><tr><th>Version</th><th>State</th>'
+        "<th>Started</th><th>Completed</th></tr></thead><tbody>"
+    ]
+    for row in rows:
+        started = time_label(row["started"]) if row["started"] else "—"
+        completed = time_label(row["completed"]) if row["completed"] else "—"
+        parts.append(
+            f"<tr><td>{esc(row['version'])}</td>"
+            f"<td>{esc(row['state'] or 'In progress')}</td>"
+            f"<td>{esc(started)}</td><td>{esc(completed)}</td></tr>"
+        )
+    parts.append("</tbody></table>")
+    return "".join(parts)
+
+
 def select_samples(groups: list[dict], count: int, tier: str) -> list[dict]:
     def priority(group: dict) -> tuple:
         record = group["record"]
@@ -688,7 +758,7 @@ def render_report(
         '<nav class="nav" aria-label="Contents"><a href="#context">Context</a>'
         '<a href="#read">How to read</a>'
         + (
-            '<a href="#cluster-state">Node and cluster state</a>'
+            '<a href="#infrastructure-events">Infrastructure events</a>'
             if cluster_state
             else ""
         )
@@ -740,17 +810,43 @@ def render_report(
         "</ul></section>"
     )
     if cluster_state:
-        out.append(
-            '<section id="cluster-state"><h2>Node and cluster state: '
-            "all entries in scope</h2>"
-            '<p class="muted">Every node, version, operator, and pool entity '
-            "is listed here in full rather than sampled. These come from the "
-            "cluster-scoped resource files, which record current state, so a "
-            "step marked approximate is the most recent transition and "
-            "earlier ones may be absent.</p>"
-        )
+        grouped: dict[str, list[tuple[str, dict]]] = {}
         for tier, group in cluster_state:
-            out.append(render_pod(group, tier, detailed=group["target"]))
+            grouped.setdefault(kind_from_entity_key(group["key"]), []).append(
+                (tier, group)
+            )
+        upgrades = (
+            upgrade_history_rows(scenarios) if kind in ("all", "ClusterVersion") else []
+        )
+        out.append(
+            '<section id="infrastructure-events"><h2>Infrastructure events</h2>'
+            '<p class="muted">Nodes, upgrade history, operator and '
+            "MachineConfigPool state, listed in full rather than sampled. "
+            "Entries combine collected events with the cluster-scoped "
+            "resource snapshots, which record current state only: a step "
+            "marked approximate is the most recent transition and earlier "
+            "ones may be absent, and snapshot files redacted by the "
+            "collector contribute nothing.</p>"
+        )
+        version_entries = grouped.get("ClusterVersion", [])
+        if version_entries or upgrades:
+            out.append("<h3>Upgrade history</h3>")
+            if upgrades:
+                out.append(_upgrade_history_html(upgrades))
+            for tier, group in version_entries:
+                out.append(render_pod(group, tier, detailed=group["target"]))
+        for heading, kind_name in (
+            ("Nodes", "Node"),
+            ("Cluster operators", "ClusterOperator"),
+            ("Machine config pools", "MachineConfigPool"),
+        ):
+            out.append(f"<h3>{heading}</h3>")
+            entries = grouped.get(kind_name, [])
+            if not entries:
+                out.append(f"<p>No {kind_name} entries in this export.</p>")
+                continue
+            for tier, group in entries:
+                out.append(render_pod(group, tier, detailed=group["target"]))
         out.append("</section>")
     for tier, groups in (
         ("requires_attention", ra),

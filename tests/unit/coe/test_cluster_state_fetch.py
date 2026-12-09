@@ -110,3 +110,32 @@ def test_unresolvable_path_is_kept_not_dropped():
     assert pipeline._cluster_state_roots({}, events) == [
         "/nonexistent/loose-events.yaml"
     ]
+
+
+def test_redacted_snapshot_files_are_reported(tmp_path):
+    """Collector-redacted pool files count as redacted, not missing."""
+    root = tmp_path / "mg"
+    root.mkdir()
+    events = _build_archive(root, namespaces=1)
+    pools = (
+        root
+        / "cluster-scoped-resources"
+        / "machineconfiguration.openshift.io"
+        / "machineconfigpools"
+    )
+    pools.mkdir(parents=True)
+    (pools / "master.yaml.redacted").write_text("REDACTED\n")
+
+    cfg = {"cluster_state": {"enabled": True}}
+    cs_events = pipeline.run_cluster_state(cfg, events)
+    report = cfg["_cluster_state_report"]
+
+    assert any(f.endswith("master.yaml.redacted") for f in report["files_redacted"])
+    assert (
+        "machineconfiguration.openshift.io/machineconfigpools/*.yaml"
+        not in report["missing_resources"]
+    )
+    # REDACTED content yields no documents, so no pool events appear.
+    assert not any(
+        str(e.get("reason", "")).startswith("MachineConfigPool") for e in cs_events
+    )
