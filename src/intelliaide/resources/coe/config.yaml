@@ -213,7 +213,31 @@ step7_combine:
     ClusterVersionFailing: [ClusterVersionNotFailing]
     MachineConfigPoolDegraded: [MachineConfigPoolUpdated]
 
-step8_reports:
+# Step 8 -- summary lists written into chronology_chains.json next to the
+# three tiers: warnings_to_review, node_operations, cascades and
+# suppressed_count. Thresholds that used to be hardcoded in the Pendrive
+# report adapter live here, next to the severity rules they combine with.
+step8_summarise:
+  node_episode_gap_minutes: 60    # quiet gap that splits node episodes
+  cascade_window_minutes: 10      # first_seen gap that keeps pods in one cascade
+  cascade_min_pods: 2             # entities needed for a cascade entry
+  sustained_warning_threshold: 20 # noise-only entities above this are shown
+  # Node bookkeeping: always routine for node_operations.
+  routine_node_reasons:
+    - NodeAllocatableEnforced
+    - RegisteredNode
+    - ConfigDriftMonitorStarted
+    - ConfigDriftMonitorStopped
+    - AddSigtermProtection
+    - RemoveSigtermProtection
+  # A pressure-clearing report is routine only when the pressure did not
+  # start in the same episode; otherwise it is the recovery.
+  pressure_cleared_by:
+    NodeDiskPressure: [NodeHasNoDiskPressure]
+    NodeMemoryPressure: [NodeHasSufficientMemory]
+    NodePIDPressure: [NodeHasSufficientPID]
+
+step9_reports:
   export_html: true          # chronology_report.html (summary of full step 7 JSON)
   export_ra_pods_json: true  # chronology_chains_ra_pods.json (requires_attention Pods)
   html_kind: all             # resource scope in HTML (Pod, Node, PVC, or all)

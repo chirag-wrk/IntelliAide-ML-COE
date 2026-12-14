@@ -1,4 +1,4 @@
-"""Run the COE chronology pipeline (steps 0–8).
+"""Run the COE chronology pipeline (steps 0–9).
 
 Step 0 (``step0_cluster_state``) reads the cluster-scoped resource files
 from a must-gather archive and Step 1's ``parse_cluster_state`` converts
@@ -39,7 +39,8 @@ from intelliaide.coe.step7_combine.combine_outputs import (
 from intelliaide.coe.step7_combine.combine_outputs import (
     run as step7_run,
 )
-from intelliaide.coe.step8 import report_exports as step8_run
+from intelliaide.coe.step8_summarise import summarise as step8_summarise
+from intelliaide.coe.step9_export import report_exports as step9_run
 
 # Branch name -> module path. Imported on demand by _load_branch().
 STEP4_BRANCHES = {
@@ -227,7 +228,15 @@ def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     cfg.setdefault("_report_context", {})
     cfg["_report_context"].setdefault("json_source_path", out_path)
 
-    export_summary = step8_run.run(file_payload, cfg)
+    # Step 8 -- summary lists. Adds warnings_to_review, node_operations,
+    # cascades and suppressed_count next to the tiers (plus the pod -> node
+    # annotations) and rewrites chronology_chains.json in place, so every
+    # consumer of the file gets the same classification.
+    file_payload, summarise_summary = step8_summarise.run(file_payload, cfg)
+    summary.update(summarise_summary)
+
+    # Step 9 -- derived reports (RA Pod JSON + HTML) from the final document.
+    export_summary = step9_run.run(file_payload, cfg)
     summary.update(export_summary)
 
     return file_payload, summary

@@ -1,11 +1,11 @@
-"""Tests for intelliaide.coe.step8.html_report."""
+"""Tests for intelliaide.coe.step9_export.html_report."""
 
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from intelliaide.coe.step8 import html_report as report
+from intelliaide.coe.step9_export import html_report as report
 
 
 def record(reason="FailedMount", event_type="Warning"):

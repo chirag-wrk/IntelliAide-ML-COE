@@ -2,7 +2,7 @@
 
 Layout ([PYTHON-PKG] PyPA domain package):
 - ``ingress/`` — must-gather input resolution (pre-pipeline)
-- ``step1_parse`` … ``step8`` — pipeline stages
+- ``step1_parse`` … ``step9_export`` — pipeline stages
 - ``pipeline.py`` — orchestrator (steps 1–8)
 """
 

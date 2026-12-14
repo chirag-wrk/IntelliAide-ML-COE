@@ -16,7 +16,7 @@ from intelliaide.coe.step7_combine.combine_outputs import (
     _flatten_for_csv,
     categorise_chains,
 )
-from intelliaide.coe.step8 import html_report as report
+from intelliaide.coe.step9_export import html_report as report
 
 CFG7 = {
     "hard_failure_reasons": ["BackOff"],

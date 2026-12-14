@@ -244,6 +244,10 @@ def run(merged: List[Dict[str, Any]], cfg: dict) -> Dict[str, Any]:
                 "last_seen": rec.get("last_seen", ""),
                 "total_count": rec.get("total_count", 0),
                 "sample_message": rec.get("sample_message", ""),
+                # Drain3 template of the merged message: downstream
+                # grouping (step 8 cascades) reuses it instead of
+                # re-implementing message-masking regexes.
+                "template_id": rec.get("template_id"),
                 "cluster_key": ckey,
             }
             # Carried only for cluster-state rows, so pod chains keep their

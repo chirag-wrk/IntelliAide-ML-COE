@@ -8,7 +8,7 @@ namespaced records for a sample slot.
 import re
 import unittest
 
-from intelliaide.coe.step8.html_report import render_coe_chronology_html
+from intelliaide.coe.step9_export.html_report import render_coe_chronology_html
 
 
 def _step(reason, event_type="Normal", synthetic=False, confidence=""):

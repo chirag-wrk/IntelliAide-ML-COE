@@ -1,6 +1,6 @@
 """Tests for RA Pod JSON export helper."""
 
-from intelliaide.coe.step8.chronology_exports import build_ra_pods_document
+from intelliaide.coe.step9_export.chronology_exports import build_ra_pods_document
 
 
 def test_build_ra_pods_document_filters_kind():

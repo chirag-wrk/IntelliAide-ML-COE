@@ -1,7 +1,8 @@
 """
 intelliaide.build_coe_chronology — offline COE chronology from must-gather events.
 
-Runs COE pipeline steps 1–8 (step 7: JSON; step 8: optional RA Pod JSON + HTML).
+Runs COE pipeline steps 1–9 (step 7: JSON; step 8: summary lists;
+step 9: optional RA Pod JSON + HTML).
 """
 
 from __future__ import annotations
@@ -21,11 +22,11 @@ def _apply_export_flags(
     export_html: Optional[bool],
     export_ra_pods_json: Optional[bool],
 ) -> None:
-    step8 = cfg.setdefault("step8_reports", {})
+    step9 = cfg.setdefault("step9_reports", {})
     if export_html is not None:
-        step8["export_html"] = export_html
+        step9["export_html"] = export_html
     if export_ra_pods_json is not None:
-        step8["export_ra_pods_json"] = export_ra_pods_json
+        step9["export_ra_pods_json"] = export_ra_pods_json
 
 
 def build_coe_chronology(
@@ -43,7 +44,7 @@ def build_coe_chronology(
     - ``chronology_chains_ra_pods.json`` (RA Pod/* only)
     - ``chronology_report.html`` (summary of full JSON)
 
-    Flags default from ``step8_reports`` in ``resources/coe/config.yaml``.
+    Flags default from ``step9_reports`` in ``resources/coe/config.yaml``.
     """
     out = Path(output_dir) if output_dir else session.results_dir / "coe"
     out.mkdir(parents=True, exist_ok=True)
