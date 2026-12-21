@@ -439,3 +439,180 @@ def test_thresholds_come_from_config(tmp_path):
     out, _summary = _run(doc, tmp_path, step8={"sustained_warning_threshold": 3})
     assert out["suppressed_count"]["investigate"] == 0
     assert len(out["warnings_to_review"]) == 1
+
+
+# ── Review fixes: episode split, pods-only cascades, warning evidence ──────
+
+
+def test_node_episode_split_before_merge(tmp_path):
+    """Two same-reason reboots hours apart are two episodes, not one.
+
+    Regression: summing same-reason rows before the split hid the quiet
+    gap between them and collapsed both reboots into one episode.
+    """
+    steps = [
+        _step("Rebooted", first="2025-05-27T08:00:00"),
+        _step("Rebooted", first="2025-05-27T15:00:00"),
+    ]
+    out, _summary = _run(_document(normal=_node_entity("worker-9", steps)), tmp_path)
+    assert len(out["node_operations"]) == 2
+    assert out["node_operations"][0]["operation"] == "Rebooted"
+    assert out["node_operations"][0]["first_seen"] == "2025-05-27T08:00:00"
+    assert out["node_operations"][1]["first_seen"] == "2025-05-27T15:00:00"
+
+
+def test_adjacent_same_reason_same_type_merges_within_episode(tmp_path):
+    steps = [
+        _step("Rebooted", first="2025-05-27T08:00:00"),
+        _step("Rebooted", first="2025-05-27T08:05:00"),
+    ]
+    out, _summary = _run(_document(normal=_node_entity("worker-9", steps)), tmp_path)
+    assert len(out["node_operations"]) == 1
+    assert out["node_operations"][0]["operation"] == "Rebooted ×2"
+
+
+def test_merge_preserves_event_type_actionability(tmp_path):
+    """A Warning occurrence must not disappear into a same-reason Normal one."""
+    steps = [
+        _step("BackOff", "Normal", first="2025-05-27T10:00:00"),
+        _step("BackOff", "Warning", first="2025-05-27T10:05:00"),
+    ]
+    doc = _document(
+        investigate=_node_entity(
+            "worker-9",
+            steps,
+            severity="investigate",
+            warning_reasons=["BackOff"],
+        )
+    )
+    out, _summary = _run(doc, tmp_path)
+    assert out["node_operations"] == []
+    card = out["warnings_to_review"][0]
+    assert card["kind"] == "Node"
+    assert card["warning_reasons"] == ["BackOff"]
+
+
+def test_below_minimum_cluster_evaluates_every_member(tmp_path):
+    """With cascade_min_pods raised, a small cluster loses no member."""
+    doc = _document(
+        investigate={
+            "demo/Pod/quiet#uid=q": _pod_entity(
+                "Unhealthy", "2025-05-27T12:00:00", count=4, template_id=9
+            ),
+            "demo/Pod/sustained#uid=s": _pod_entity(
+                "Unhealthy", "2025-05-27T12:05:00", count=30, template_id=9
+            ),
+        }
+    )
+    out, _summary = _run(doc, tmp_path, step8={"cascade_min_pods": 3})
+    # The pair is below the minimum of 3: both pods are evaluated singly.
+    assert out["cascades"] == []
+    assert out["suppressed_keys"]["investigate"] == ["demo/Pod/quiet#uid=q"]
+    assert [c["name"] for c in out["warnings_to_review"]] == ["sustained"]
+
+
+def test_cascades_group_pods_only(tmp_path):
+    """A ClusterOperator never joins a pod cascade; it is reviewed on its own."""
+    operator = _entity(
+        [
+            _step(
+                "NetworkNotReady",
+                "Warning",
+                2,
+                "2025-05-27T12:01:00",
+                template_id=7,
+                message="network interface not ready",
+            )
+        ],
+        warning_reasons=["NetworkNotReady"],
+    )
+    doc = _document(
+        investigate={
+            "demo/Pod/a#uid=1": _pod_entity("NetworkNotReady", "2025-05-27T12:00:00"),
+            "demo/Pod/b#uid=2": _pod_entity("NetworkNotReady", "2025-05-27T12:05:00"),
+            "demo/ClusterOperator/net-op#uid=op": operator,
+        }
+    )
+    out, _summary = _run(doc, tmp_path)
+    assert len(out["cascades"]) == 1
+    cascade = out["cascades"][0]
+    assert cascade["count"] == 2
+    assert {p["kind"] for p in cascade["pods"]} == {"Pod"}
+    assert [c["name"] for c in out["warnings_to_review"]] == ["net-op"]
+    assert out["warnings_to_review"][0]["kind"] == "ClusterOperator"
+
+
+def test_evidence_comes_from_warning_steps(tmp_path):
+    """Pattern and evidence use the Warning occurrence, not the first one."""
+    pod_a = _entity(
+        [
+            _step(
+                "NetworkNotReady",
+                "Normal",
+                1,
+                "2025-05-27T11:58:00",
+                template_id=1,
+                message="early normal report",
+            ),
+            _step(
+                "NetworkNotReady",
+                "Warning",
+                3,
+                "2025-05-27T12:00:00",
+                template_id=7,
+                message="network interface not ready",
+            ),
+        ],
+        warning_reasons=["NetworkNotReady"],
+    )
+    doc = _document(
+        investigate={
+            "demo/Pod/a#uid=1": pod_a,
+            "demo/Pod/b#uid=2": _pod_entity("NetworkNotReady", "2025-05-27T12:05:00"),
+        }
+    )
+    out, _summary = _run(doc, tmp_path)
+    # pod_a's pattern comes from its Warning step (tmpl 7), matching pod_b.
+    assert len(out["cascades"]) == 1
+    cascade = out["cascades"][0]
+    assert cascade["evidence"][0]["message"] == "network interface not ready"
+    assert (
+        cascade["pods"][0]["evidence"]["NetworkNotReady"]
+        == "network interface not ready"
+    )
+
+
+def test_every_investigate_entity_is_accounted_for(tmp_path):
+    """Accounting invariant: shown + cascade members + hidden == input."""
+    doc = _document(
+        investigate={
+            "demo/Pod/hard#uid=h": _entity(
+                [_step("BackOff", "Warning", 2, "2025-05-27T12:00:00")],
+                warning_reasons=["BackOff"],
+            ),
+            "demo/Pod/noisy#uid=n": _pod_entity(
+                "Unhealthy", "2025-05-27T12:00:00", template_id=9
+            ),
+            "demo/Pod/s1#uid=s1": _pod_entity("NetworkNotReady", "2025-05-27T12:00:00"),
+            "demo/Pod/s2#uid=s2": _pod_entity("NetworkNotReady", "2025-05-27T12:05:00"),
+            "demo/ClusterOperator/op#uid=o": _entity(
+                [
+                    _step(
+                        "NetworkNotReady",
+                        "Warning",
+                        5,
+                        "2025-05-27T12:01:00",
+                        template_id=7,
+                        message="network interface not ready",
+                    )
+                ],
+                warning_reasons=["NetworkNotReady"],
+            ),
+        }
+    )
+    out, _summary = _run(doc, tmp_path)
+    accounted = set(out["suppressed_keys"]["investigate"])
+    accounted.update(card["key"] for card in out["warnings_to_review"])
+    for cascade in out["cascades"]:
+        accounted.update(pod["key"] for pod in cascade["pods"])
+    assert accounted == set(doc["investigate"])

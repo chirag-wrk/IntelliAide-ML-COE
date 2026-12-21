@@ -400,26 +400,13 @@ def _node_view(
     for name in sorted(per_node):
         rows = sorted(per_node[name], key=_step_sort_key)
 
-        # Merge adjacent same-reason rows (repeat reports across sources).
-        merged: List[dict] = []
-        for row in rows:
-            if merged and merged[-1].get("reason") == row.get("reason"):
-                prev = merged[-1]
-                prev["total_count"] = int(prev.get("total_count") or 0) + int(
-                    row.get("total_count") or 0
-                )
-                if (row.get("last_seen") or "") > (prev.get("last_seen") or ""):
-                    prev["last_seen"] = row.get("last_seen")
-                if row["_source_key"] not in prev["_source_keys"]:
-                    prev["_source_keys"].append(row["_source_key"])
-                continue
-            entry = dict(row)
-            entry["_source_keys"] = [row["_source_key"]]
-            merged.append(entry)
-
+        # Split by elapsed activity FIRST: a quiet gap longer than the
+        # episode window ends one episode and starts another. Summing
+        # same-reason rows before splitting would hide that gap (two
+        # reboots hours apart collapsed into one episode).
         episodes: List[List[dict]] = []
         current: List[dict] = []
-        for row in merged:
+        for row in rows:
             if current:
                 prev_end = _parse_ts(
                     current[-1].get("last_seen") or current[-1].get("first_seen")
@@ -437,8 +424,32 @@ def _node_view(
             episodes.append(current)
 
         node_warnings = warnings_per_node.get(name, set())
-        for episode in episodes:
-            entry = _episode_entry(name, episode, node_warnings, rules, cfg8)
+        for episode_rows in episodes:
+            # Merge repeat reports within the episode. A merged row keeps
+            # a single event_type, so rows only merge when the type
+            # matches too -- otherwise a Warning occurrence merged into a
+            # Normal one would lose its actionability.
+            merged: List[dict] = []
+            for row in episode_rows:
+                if (
+                    merged
+                    and merged[-1].get("reason") == row.get("reason")
+                    and merged[-1].get("event_type") == row.get("event_type")
+                ):
+                    prev = merged[-1]
+                    prev["total_count"] = int(prev.get("total_count") or 0) + int(
+                        row.get("total_count") or 0
+                    )
+                    if (row.get("last_seen") or "") > (prev.get("last_seen") or ""):
+                        prev["last_seen"] = row.get("last_seen")
+                    if row["_source_key"] not in prev["_source_keys"]:
+                        prev["_source_keys"].append(row["_source_key"])
+                    continue
+                merged_row = dict(row)
+                merged_row["_source_keys"] = [row["_source_key"]]
+                merged.append(merged_row)
+
+            entry = _episode_entry(name, merged, node_warnings, rules, cfg8)
             if entry is None:
                 continue
             if entry["warning_reasons"]:
@@ -477,22 +488,40 @@ def _review_card(entity_key: str, entity: dict, meta: dict, reason_list: List[st
     return card
 
 
+def _evidence_steps_by_reason(chain: List[dict], wanted: Set[str]) -> Dict[str, dict]:
+    """Representative step per reason, preferring the Warning occurrence.
+
+    A reason enters ``warning_reasons`` through a Warning-type (or
+    hard-failure) step; choosing that step -- rather than the first
+    occurrence of the reason -- keeps the cascade pattern and evidence
+    tied to the actionable event.
+    """
+    chosen: Dict[str, dict] = {}
+    for step in chain:
+        reason = step.get("reason") or ""
+        if reason not in wanted:
+            continue
+        existing = chosen.get(reason)
+        if existing is None or (
+            existing.get("event_type") != "Warning"
+            and step.get("event_type") == "Warning"
+        ):
+            chosen[reason] = step
+    return chosen
+
+
 def _pattern_key(entity: dict, meta: dict, warning_reasons: List[str]) -> tuple:
     """(reason, pattern) per warning reason for cascade grouping.
 
-    The pattern is the Drain3 ``template_id`` of the step's merged message
-    when there is one, and the masked message otherwise, so two entities
-    only cluster when their evidence says the same thing.
+    The pattern is the Drain3 ``template_id`` of the evidence step's
+    merged message when there is one, and the masked message otherwise,
+    so two entities only cluster when their evidence says the same thing.
     """
     wish = set(warning_reasons)
-    first_by_reason: Dict[str, dict] = {}
-    for step in entity.get("chain") or []:
-        reason = step.get("reason") or ""
-        if reason in wish and reason not in first_by_reason:
-            first_by_reason[reason] = step
+    evidence_by_reason = _evidence_steps_by_reason(entity.get("chain") or [], wish)
     parts = []
     for reason in sorted(wish):
-        step = first_by_reason.get(reason)
+        step = evidence_by_reason.get(reason)
         if step is None:
             parts.append((reason, "none"))
         elif step.get("template_id") is not None:
@@ -542,11 +571,12 @@ def _cascade_entry(cluster: List[dict], warning_reasons: List[str], cfg8: dict):
     last_seen = ""
     for member in cluster:
         chain = member["entity"].get("chain") or []
-        own_evidence: Dict[str, str] = {}
-        for step in chain:
-            reason = step.get("reason") or ""
-            if reason in warning_reasons and reason not in own_evidence:
-                own_evidence[reason] = step.get("sample_message") or ""
+        own_evidence = {
+            reason: step.get("sample_message") or ""
+            for reason, step in _evidence_steps_by_reason(
+                chain, set(warning_reasons)
+            ).items()
+        }
         for reason, message in own_evidence.items():
             existing = evidence_by_reason.get(reason)
             if existing is None or (
@@ -601,6 +631,7 @@ def _investigate_view(document, rules, cfg8):
     """
     hard_cards: List[dict] = []
     groups: Dict[tuple, List[dict]] = {}
+    singles: List[dict] = []
     suppressed_keys: List[str] = []
     cascades: List[dict] = []
     review_cards: List[dict] = []
@@ -631,14 +662,19 @@ def _investigate_view(document, rules, cfg8):
             "first_seen": _first_seen_of(chain),
             "total_warnings": _total_warnings(chain),
         }
+        if meta["kind"] != "Pod":
+            # Cascades are a pod phenomenon: every other kind is
+            # evaluated on its own and never clustered.
+            singles.append(member)
+            continue
         member["pattern_key"] = _pattern_key(entity, meta, reason_list)
         groups.setdefault(member["pattern_key"], []).append(member)
 
     for pattern_key in sorted(groups, key=str):
         for cluster in _time_clusters(groups[pattern_key], window):
-            all_noise = all(set(m["reasons"]) <= rules["noise"] for m in cluster)
-            quiet = all(m["total_warnings"] <= threshold for m in cluster)
             if len(cluster) >= min_pods:
+                all_noise = all(set(m["reasons"]) <= rules["noise"] for m in cluster)
+                quiet = all(m["total_warnings"] <= threshold for m in cluster)
                 if all_noise and quiet:
                     # A noise-only cascade under the threshold is one
                     # cluster-level non-event: counted, never shown.
@@ -648,18 +684,25 @@ def _investigate_view(document, rules, cfg8):
                         _cascade_entry(cluster, cluster[0]["reasons"], cfg8)
                     )
             else:
-                member = cluster[0]
-                if all_noise and member["total_warnings"] <= threshold:
-                    suppressed_keys.append(member["key"])
-                else:
-                    review_cards.append(
-                        _review_card(
-                            member["key"],
-                            member["entity"],
-                            member["meta"],
-                            member["reasons"],
-                        )
-                    )
+                # Below the cascade minimum every member is evaluated on
+                # its own; none is dropped.
+                singles.extend(cluster)
+
+    for member in singles:
+        if (
+            set(member["reasons"]) <= rules["noise"]
+            and member["total_warnings"] <= threshold
+        ):
+            suppressed_keys.append(member["key"])
+        else:
+            review_cards.append(
+                _review_card(
+                    member["key"],
+                    member["entity"],
+                    member["meta"],
+                    member["reasons"],
+                )
+            )
 
     cascades.sort(key=lambda c: (-c["count"], c["first_seen"]))
     return hard_cards, review_cards, cascades, suppressed_keys
