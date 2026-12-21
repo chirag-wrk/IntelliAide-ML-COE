@@ -74,7 +74,14 @@ def _run(document, tmp_path, step8=None, **cfg):
     return summarise.run(document, config)
 
 
-def _pod_entity(reason, first, count=3, template_id=7, severity="investigate"):
+def _pod_entity(
+    reason,
+    first,
+    count=3,
+    template_id=7,
+    severity="investigate",
+    message="network interface not ready",
+):
     return _entity(
         [
             _step(
@@ -83,7 +90,7 @@ def _pod_entity(reason, first, count=3, template_id=7, severity="investigate"):
                 count,
                 first,
                 template_id=template_id,
-                message="network interface not ready",
+                message=message,
             )
         ],
         severity=severity,
@@ -316,7 +323,13 @@ def test_pressure_clear_is_a_recovery_only_in_the_same_episode(tmp_path):
     assert entry["outcome"] == "disk pressure cleared at 10:30"
 
 
-def test_actionable_node_episode_goes_to_warnings_to_review(tmp_path):
+def test_recovered_node_warning_episode_is_an_operation(tmp_path):
+    """A warning recovered inside its own episode is an operation, not review.
+
+    Episode-scoped actionability: the node's warning_reasons gate applies
+    per episode, and a recovery later in the SAME episode clears it, so a
+    later active warning on the same node cannot resurrect this episode.
+    """
     steps = [
         _step("NodeNotReadyTransition", "Warning", first="2025-05-27T08:00:00"),
         _step("NodeReadyTransition", first="2025-05-27T08:06:00"),
@@ -330,14 +343,32 @@ def test_actionable_node_episode_goes_to_warnings_to_review(tmp_path):
         )
     )
     out, _summary = _run(doc, tmp_path)
+    assert out["warnings_to_review"] == []
+    assert len(out["node_operations"]) == 1
+    entry = out["node_operations"][0]
+    assert entry["warning_reasons"] == []
+    assert entry["operation"] == "NodeNotReadyTransition"
+    assert entry["outcome"] == "Ready at 08:06"
+
+
+def test_unrecovered_node_warning_episode_goes_to_review(tmp_path):
+    steps = [
+        _step("NodeNotReadyTransition", "Warning", first="2025-05-27T08:00:00"),
+    ]
+    doc = _document(
+        investigate=_node_entity(
+            "worker-7",
+            steps,
+            severity="investigate",
+            warning_reasons=["NodeNotReadyTransition"],
+        )
+    )
+    out, _summary = _run(doc, tmp_path)
     assert out["node_operations"] == []
-    assert len(out["warnings_to_review"]) == 1
     card = out["warnings_to_review"][0]
     assert card["kind"] == "Node"
     assert card["name"] == "worker-7"
     assert card["warning_reasons"] == ["NodeNotReadyTransition"]
-    assert card["operation"] == "NodeNotReadyTransition"
-    assert card["outcome"] == "Ready at 08:06"
 
 
 # ── RA pod annotations, shape, and output file ────────────────────────────
@@ -616,3 +647,101 @@ def test_every_investigate_entity_is_accounted_for(tmp_path):
     for cascade in out["cascades"]:
         accounted.update(pod["key"] for pod in cascade["pods"])
     assert accounted == set(doc["investigate"])
+
+
+# ── Review round 2: intervals, detail, episode scoping, rules, masking ─────
+
+
+def test_overlapping_interval_keeps_one_episode(tmp_path):
+    """Inactivity is measured against the episode's maximum end time."""
+    steps = [
+        _step("Rebooted", first="2025-05-27T08:00:00", last="2025-05-27T10:30:00"),
+        _step("Rebooted", first="2025-05-27T09:00:00", last="2025-05-27T09:30:00"),
+        _step("NodeNotReady", first="2025-05-27T11:00:00"),
+    ]
+    out, _summary = _run(_document(normal=_node_entity("worker-9", steps)), tmp_path)
+    # The first interval extends to 10:30, so 11:00 is only 30m of quiet.
+    assert len(out["node_operations"]) == 1
+
+
+def test_all_events_keep_every_raw_row(tmp_path):
+    """Counts aggregate only in the operation label; every row survives."""
+    steps = [
+        _step("Rebooted", first="2025-05-27T08:00:00"),
+        _step("Rebooted", first="2025-05-27T08:05:00"),
+    ]
+    out, _summary = _run(_document(normal=_node_entity("worker-9", steps)), tmp_path)
+    entry = out["node_operations"][0]
+    assert entry["operation"] == "Rebooted ×2"
+    rows = [e for e in entry["all_events"] if e.get("reason") == "Rebooted"]
+    assert [r["first_seen"] for r in rows] == [
+        "2025-05-27T08:00:00",
+        "2025-05-27T08:05:00",
+    ]
+
+
+def test_recovered_episode_stays_operation_and_later_warning_reviews(tmp_path):
+    """A later active warning must not resurrect an earlier recovered episode."""
+    steps = [
+        _step("ConnectivityOutageDetected", "Warning", first="2025-05-27T09:00:00"),
+        _step("ConnectivityRestored", first="2025-05-27T09:30:00"),
+        _step("ConnectivityOutageDetected", "Warning", first="2025-05-27T15:00:00"),
+    ]
+    doc = _document(
+        investigate=_node_entity(
+            "worker-9",
+            steps,
+            severity="investigate",
+            warning_reasons=["ConnectivityOutageDetected"],
+        )
+    )
+    out, _summary = _run(doc, tmp_path)
+    operations = [e for e in out["node_operations"] if e["name"] == "worker-9"]
+    reviews = [e for e in out["warnings_to_review"] if e.get("name") == "worker-9"]
+    assert len(operations) == 1
+    assert operations[0]["outcome"] == "connectivity restored at 09:30"
+    assert len(reviews) == 1
+    assert reviews[0]["warning_reasons"] == ["ConnectivityOutageDetected"]
+
+
+def test_empty_severity_lists_are_respected(tmp_path):
+    """An explicit empty list is the operator's choice, not a missing value."""
+    doc = _document(
+        investigate={
+            "demo/Pod/p#uid=1": _pod_entity(
+                "Unhealthy", "2025-05-27T12:00:00", count=4, template_id=9
+            ),
+        }
+    )
+    doc["metadata"]["config"]["severity_rules"] = {
+        "hard_failure_reasons": [],
+        "warnings_ignore_after_terminal": [],
+        "happy_ending_positive_reasons": [],
+    }
+    out, _summary = _run(doc, tmp_path)
+    # Empty noise list: nothing is noise, so the pod is shown, not hidden.
+    assert out["suppressed_count"]["investigate"] == 0
+    assert [c["name"] for c in out["warnings_to_review"]] == ["p"]
+
+
+def test_pod_name_masked_before_generic_masks(tmp_path):
+    """Digit-bearing pod names cluster; <pod>/<ns> replace the identity first."""
+    doc = _document(
+        investigate={
+            "demo/Pod/ip-10-0-1-2-ab12c#uid=1": _pod_entity(
+                "NetworkNotReady",
+                "2025-05-27T12:00:00",
+                template_id=None,
+                message="ip-10-0-1-2-ab12c not ready",
+            ),
+            "demo/Pod/ip-10-0-1-3-xy34z#uid=2": _pod_entity(
+                "NetworkNotReady",
+                "2025-05-27T12:05:00",
+                template_id=None,
+                message="ip-10-0-1-3-xy34z not ready",
+            ),
+        }
+    )
+    out, _summary = _run(doc, tmp_path)
+    assert len(out["cascades"]) == 1
+    assert out["cascades"][0]["count"] == 2

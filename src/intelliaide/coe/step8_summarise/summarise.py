@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from intelliaide.coe.step7_combine.combine_outputs import (
+    DEFAULT_CONDITION_RECOVERY_REASONS,
     DEFAULT_HAPPY_ENDING_POSITIVE_REASONS,
     DEFAULT_HARD_FAILURE_REASONS,
     DEFAULT_WARNINGS_IGNORE_AFTER_TERMINAL,
@@ -161,22 +162,46 @@ def _step_sort_key(step: dict) -> datetime:
     )
 
 
-def _rules(document: dict) -> Dict[str, frozenset]:
-    """Severity rules from the document, with step 7 defaults as fallback."""
+def _rules(document: dict, cfg: Optional[dict] = None) -> Dict[str, Any]:
+    """Severity rules from the document, with step 7 defaults as fallback.
+
+    An explicit empty list is honoured -- the operator asked for no
+    suppression -- and only missing or null values fall back, first to
+    the pipeline config (``step7_combine``), then to the packaged
+    defaults. ``condition_recovery_reasons`` is not part of the step 7
+    export, so it comes from the config or the defaults.
+    """
     config = (document.get("metadata") or {}).get("config") or {}
     rules = config.get("severity_rules") or {}
+    cfg7 = (cfg or {}).get("step7_combine") or {}
+
+    def pick(key: str, default) -> list:
+        value = rules.get(key)
+        if value is None:
+            value = cfg7.get(key)
+        return value if value is not None else list(default)
+
+    condition = rules.get("condition_recovery_reasons")
+    if condition is None:
+        condition = cfg7.get("condition_recovery_reasons")
+    if condition is None:
+        condition = DEFAULT_CONDITION_RECOVERY_REASONS
+    condition = {
+        warning: frozenset((recoveries,) if isinstance(recoveries, str) else recoveries)
+        for warning, recoveries in dict(condition).items()
+    }
+
     return {
-        "hard": frozenset(
-            rules.get("hard_failure_reasons") or DEFAULT_HARD_FAILURE_REASONS
-        ),
+        "hard": frozenset(pick("hard_failure_reasons", DEFAULT_HARD_FAILURE_REASONS)),
         "noise": frozenset(
-            rules.get("warnings_ignore_after_terminal")
-            or DEFAULT_WARNINGS_IGNORE_AFTER_TERMINAL
+            pick(
+                "warnings_ignore_after_terminal", DEFAULT_WARNINGS_IGNORE_AFTER_TERMINAL
+            )
         ),
         "happy": frozenset(
-            rules.get("happy_ending_positive_reasons")
-            or DEFAULT_HAPPY_ENDING_POSITIVE_REASONS
+            pick("happy_ending_positive_reasons", DEFAULT_HAPPY_ENDING_POSITIVE_REASONS)
         ),
+        "condition_recovery": condition,
     }
 
 
@@ -220,13 +245,20 @@ def _node_from_scheduled(chain: List[dict]) -> Optional[str]:
 
 
 def _evidence_pattern(message: Any, name: str, namespace: str) -> str:
+    """Mask a message for cascade comparison.
+
+    The entity's own name and namespace are replaced first, as ``<pod>``
+    and ``<ns>``, so a digit-bearing name is never mangled into generic
+    number tokens before the exact replacement can find it; the generic
+    masks run afterwards for everything else in the message.
+    """
     text = str(message or "")
-    for pattern, token in _EVIDENCE_MASKS:
-        text = pattern.sub(token, text)
     if name:
-        text = text.replace(name, "<name>")
+        text = text.replace(name, "<pod>")
     if namespace:
         text = text.replace(namespace, "<ns>")
+    for pattern, token in _EVIDENCE_MASKS:
+        text = pattern.sub(token, text)
     return text
 
 
@@ -306,22 +338,50 @@ def _outcome_summary(
     return ", ".join(parts), times
 
 
+def _episode_actionable(
+    episode: List[dict],
+    node_warnings: Set[str],
+    rules: Dict[str, Any],
+) -> List[str]:
+    """Warning reasons actionable within THIS episode only.
+
+    A Warning row is actionable when its reason belongs to the node's
+    warning_reasons (step 7 found it unresolved somewhere on the node)
+    and nothing later in the same episode recovers it -- the
+    condition-scoped recovery map decides what counts as recovery when
+    the reason is mapped there (a generic positive must not clear an
+    active pressure), the generic happy set otherwise. A warning
+    recovered inside its episode makes the episode an operation, so a
+    later active warning on the same node cannot resurrect an earlier
+    resolved episode in review.
+    """
+    actionable: Set[str] = set()
+    for index, row in enumerate(episode):
+        if row.get("event_type") != "Warning":
+            continue
+        reason = row.get("reason") or ""
+        if reason not in node_warnings:
+            continue
+        accepted = rules["condition_recovery"].get(reason)
+        if accepted is None:
+            accepted = rules["happy"]
+        later_reasons = {later.get("reason") or "" for later in episode[index + 1 :]}
+        if later_reasons & accepted:
+            continue
+        actionable.add(reason)
+    return sorted(actionable)
+
+
 def _episode_entry(
     name: str,
     episode: List[dict],
     node_warnings: Set[str],
-    rules: Dict[str, frozenset],
+    rules: Dict[str, Any],
     cfg8: Dict[str, Any],
 ) -> Optional[dict]:
     """Build one node episode entry, or None when nothing is worth showing."""
     flags = _routine_flags(episode, cfg8)
-    actionable = sorted(
-        {
-            row.get("reason")
-            for row in episode
-            if row.get("event_type") == "Warning" and row.get("reason") in node_warnings
-        }
-    )
+    actionable = _episode_actionable(episode, node_warnings, rules)
     if not actionable:
         qualifies = any(
             not routine
@@ -343,7 +403,7 @@ def _episode_entry(
 
     source_keys: List[str] = []
     for row in episode:
-        for key in row.get("_source_keys") or []:
+        for key in row.get("_source_keys") or [row.get("_source_key")]:
             if key and key not in source_keys:
                 source_keys.append(key)
 
@@ -400,56 +460,38 @@ def _node_view(
     for name in sorted(per_node):
         rows = sorted(per_node[name], key=_step_sort_key)
 
-        # Split by elapsed activity FIRST: a quiet gap longer than the
-        # episode window ends one episode and starts another. Summing
-        # same-reason rows before splitting would hide that gap (two
-        # reboots hours apart collapsed into one episode).
+        # Split by elapsed activity FIRST. Inactivity is measured against
+        # the maximum end seen so far in the episode, not just the
+        # previous row's end: a long-running interval can overlap rows
+        # that end earlier, and one continuous operation must not appear
+        # as two incidents. The maximum resets after each split.
         episodes: List[List[dict]] = []
         current: List[dict] = []
+        max_end: Optional[datetime] = None
         for row in rows:
             if current:
-                prev_end = _parse_ts(
-                    current[-1].get("last_seen") or current[-1].get("first_seen")
-                )
                 row_start = _parse_ts(row.get("first_seen"))
                 if (
-                    prev_end is not None
-                    and row_start is not None
-                    and (row_start - prev_end).total_seconds() > gap_seconds
+                    row_start is not None
+                    and max_end is not None
+                    and (row_start - max_end).total_seconds() > gap_seconds
                 ):
                     episodes.append(current)
                     current = []
+                    max_end = None
             current.append(row)
+            row_end = _parse_ts(row.get("last_seen") or row.get("first_seen"))
+            if row_end is not None and (max_end is None or row_end > max_end):
+                max_end = row_end
         if current:
             episodes.append(current)
 
+        # Episodes keep every raw event: counts are aggregated only for
+        # the operation label, so event types, timing and sources stay
+        # in all_events.
         node_warnings = warnings_per_node.get(name, set())
-        for episode_rows in episodes:
-            # Merge repeat reports within the episode. A merged row keeps
-            # a single event_type, so rows only merge when the type
-            # matches too -- otherwise a Warning occurrence merged into a
-            # Normal one would lose its actionability.
-            merged: List[dict] = []
-            for row in episode_rows:
-                if (
-                    merged
-                    and merged[-1].get("reason") == row.get("reason")
-                    and merged[-1].get("event_type") == row.get("event_type")
-                ):
-                    prev = merged[-1]
-                    prev["total_count"] = int(prev.get("total_count") or 0) + int(
-                        row.get("total_count") or 0
-                    )
-                    if (row.get("last_seen") or "") > (prev.get("last_seen") or ""):
-                        prev["last_seen"] = row.get("last_seen")
-                    if row["_source_key"] not in prev["_source_keys"]:
-                        prev["_source_keys"].append(row["_source_key"])
-                    continue
-                merged_row = dict(row)
-                merged_row["_source_keys"] = [row["_source_key"]]
-                merged.append(merged_row)
-
-            entry = _episode_entry(name, merged, node_warnings, rules, cfg8)
+        for episode in episodes:
+            entry = _episode_entry(name, episode, node_warnings, rules, cfg8)
             if entry is None:
                 continue
             if entry["warning_reasons"]:
@@ -726,7 +768,7 @@ def run(document: dict, cfg: dict):
         return document, {"summarise_skipped": "step7 format is not json"}
 
     cfg8 = _cfg8(cfg)
-    rules = _rules(document)
+    rules = _rules(document, cfg)
 
     operations, review_nodes = _node_view(document, rules, cfg8)
     hard_cards, review_cards, cascades, suppressed = _investigate_view(
