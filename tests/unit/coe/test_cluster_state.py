@@ -118,6 +118,88 @@ class TestNodeNormalisation(unittest.TestCase):
         events, _idx, _rep = pcs.run(docs)
         self.assertNotIn("NodeNetworkUnavailable", _reasons(events))
 
+    def test_true_pressure_without_transition_is_retained(self):
+        """A current failure is not dropped just because onset is unknown.
+
+        MemoryPressure=True with no lastTransitionTime is emitted as a
+        current-status finding, placed at the snapshot moment and marked
+        so the timestamp is never read as the incident start.
+        """
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [
+                        _cond("Ready", "True", "2025-01-01T10:00:00Z"),
+                        {
+                            "type": "MemoryPressure",
+                            "status": "True",
+                            "message": "kubelet has insufficient memory",
+                        },
+                    ],
+                },
+            )
+        ]
+        events, _idx, _rep = pcs.run(docs)
+        event = _by_reason(events, "NodeMemoryPressure")
+        self.assertEqual(event["type"], "Warning")
+        self.assertEqual(event["_synthetic_onset"], "unknown")
+        self.assertEqual(event["_synthetic_confidence"], "approximate")
+        # Placed at the snapshot moment for ordering, not claimed as onset.
+        self.assertEqual(event["firstTimestamp"], "2025-01-01T10:00:00Z")
+        self.assertIn("onset unknown", event["message"])
+
+    def test_false_pressure_emits_clearance(self):
+        """Pressure=False provides the snapshot recovery evidence."""
+        docs = [
+            _doc(
+                "Node",
+                "node-a",
+                "uid-a",
+                {
+                    "conditions": [
+                        _cond("MemoryPressure", "False", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
+        events, _idx, _rep = pcs.run(docs)
+        event = _by_reason(events, "NodeHasSufficientMemory")
+        self.assertEqual(event["type"], "Normal")
+        self.assertEqual(event["_synthetic_onset"], "condition_transition")
+
+    def test_degraded_pool_with_updated_condition_is_both_events(self):
+        """The contradictory pool snapshot yields warning + Updated.
+
+        Reconciliation happens at classification (Updated does not clear
+        an active degradation); the parser must emit both observations.
+        """
+        docs = [
+            _doc(
+                "MachineConfigPool",
+                "worker",
+                "uid-p",
+                {
+                    "machineCount": 3,
+                    "updatedMachineCount": 3,
+                    "readyMachineCount": 2,
+                    "degradedMachineCount": 1,
+                    "conditions": [
+                        _cond("Degraded", "True", "2025-01-01T09:00:00Z"),
+                        _cond("Updated", "True", "2025-01-01T10:00:00Z"),
+                    ],
+                },
+            )
+        ]
+        events, _idx, _rep = pcs.run(docs)
+        reasons = _reasons(events)
+        self.assertIn("MachineConfigPoolDegraded", reasons)
+        self.assertIn("MachineConfigPoolUpdated", reasons)
+        # No clearance while machines are still degraded.
+        self.assertNotIn("MachineConfigPoolNotDegraded", reasons)
+
     def test_network_unavailable_emitted_when_present(self):
         docs = [
             _doc(
@@ -387,7 +469,14 @@ class TestClusterOperatorNormalisation(unittest.TestCase):
             _by_reason(events, "ClusterOperatorProgressing")["type"], "Normal"
         )
 
-    def test_healthy_operator_emits_nothing(self):
+    def test_healthy_operator_emits_clearance_not_warnings(self):
+        """A healthy operator now provides snapshot recovery evidence.
+
+        The clearance reasons (ClusterOperatorNotDegraded /
+        ClusterOperatorAvailable) are what the Step 7 recovery map clears
+        historical warnings with; a healthy operator must not emit any
+        Warning.
+        """
         docs = [
             _doc(
                 "ClusterOperator",
@@ -403,7 +492,13 @@ class TestClusterOperatorNormalisation(unittest.TestCase):
             )
         ]
         events, _idx, _rep = pcs.run(docs)
-        self.assertEqual(events, [])
+        reasons = _reasons(events)
+        self.assertIn("ClusterOperatorNotDegraded", reasons)
+        self.assertIn("ClusterOperatorAvailable", reasons)
+        self.assertNotIn("ClusterOperatorDegraded", reasons)
+        self.assertNotIn("ClusterOperatorUnavailable", reasons)
+        self.assertNotIn("ClusterOperatorProgressing", reasons)
+        self.assertTrue(all(e["type"] == "Normal" for e in events))
 
 
 class TestEventContract(unittest.TestCase):
@@ -530,6 +625,157 @@ class TestDiscovery(unittest.TestCase):
             self.assertEqual(kinds, {"ClusterVersion", "Node"})
             self.assertTrue(report["cluster_scoped_found"])
 
+    def test_namespaced_workload_resources_are_fetched(self):
+        """pods/replicasets/deployments feed the ownership index."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._archive(Path(tmp))
+            pods = root / "namespaces" / "ns-a" / "core"
+            apps = root / "namespaces" / "ns-a" / "apps"
+            apps.mkdir(parents=True, exist_ok=True)
+            pods.mkdir(parents=True, exist_ok=True)
+            (pods / "pods.yaml").write_text(
+                yaml.safe_dump(
+                    {
+                        "kind": "PodList",
+                        "items": [
+                            {
+                                "kind": "Pod",
+                                "metadata": {
+                                    "name": "web-abcde",
+                                    "uid": "pod-uid-1",
+                                    "ownerReferences": [
+                                        {
+                                            "kind": "ReplicaSet",
+                                            "name": "web-7666b9ddd7",
+                                            "uid": "rs-uid-1",
+                                            "controller": True,
+                                        }
+                                    ],
+                                },
+                                "spec": {"nodeName": "node-a"},
+                                "status": {
+                                    "phase": "Running",
+                                    "conditions": [
+                                        {"type": "Ready", "status": "True"}
+                                    ],
+                                },
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (apps / "replicasets.yaml").write_text(
+                yaml.safe_dump(
+                    {
+                        "kind": "ReplicaSetList",
+                        "items": [
+                            {
+                                "kind": "ReplicaSet",
+                                "metadata": {
+                                    "name": "web-7666b9ddd7",
+                                    "uid": "rs-uid-1",
+                                    "ownerReferences": [
+                                        {
+                                            "kind": "Deployment",
+                                            "name": "web",
+                                            "uid": "dep-uid-1",
+                                            "controller": True,
+                                        }
+                                    ],
+                                },
+                                "spec": {},
+                                "status": {},
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            docs, report = discover_cluster_state(tmp)
+            by_kind = {}
+            for entry in docs:
+                by_kind.setdefault(entry["resource_kind"], []).append(entry)
+            self.assertIn("Pod", by_kind)
+            self.assertIn("ReplicaSet", by_kind)
+            pod_entry = by_kind["Pod"][0]
+            self.assertEqual(pod_entry["_namespace"], "ns-a")
+            self.assertTrue(report["namespaced_resources_found"])
+            self.assertEqual(report["namespaces_scanned"], 1)
+            self.assertNotIn("core/pods.yaml", report["missing_namespaced_resources"])
+            self.assertIn("batch/jobs.yaml", report["missing_namespaced_resources"])
+            self.assertEqual(report["files_long_path"], [])
+
+    def test_namespaced_fetch_can_be_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._archive(Path(tmp))
+            docs, report = discover_cluster_state(tmp, include_namespaced=False)
+            kinds = {d["resource_kind"] for d in docs}
+            self.assertEqual(kinds, {"ClusterVersion", "Node"})
+            self.assertFalse(report["namespaced_resources_found"])
+
+    def test_long_path_fallback_reads_and_records(self):
+        """Files visible only via extended-length lookup are still read.
+
+        Simulates the Windows MAX_PATH failure: the ordinary glob finds
+        nothing, the extended lookup finds the file, the loader reads it
+        through the extended path, and the report records the workaround
+        instead of reporting the resource missing.
+        """
+        from unittest import mock
+
+        import intelliaide.coe.step0_cluster_state.discover as discover_module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._archive(Path(tmp))
+            pools = (
+                root
+                / "cluster-scoped-resources"
+                / "machineconfiguration.openshift.io"
+                / "machineconfigpools"
+            )
+            pools.mkdir(parents=True)
+            pool_file = pools / "master.yaml"
+            pool_file.write_text(
+                yaml.safe_dump(
+                    {
+                        "kind": "MachineConfigPool",
+                        "metadata": {"name": "master", "uid": "uid-p"},
+                        "status": {"conditions": []},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # Hide the pool file from the ordinary glob only; everything
+            # else keeps working through the real lookup.
+            real_glob = Path.glob
+
+            def _selective_glob(self, pattern):
+                if "machineconfigpools" in pattern:
+                    return []
+                return list(real_glob(self, pattern))
+
+            with mock.patch.object(
+                discover_module,
+                "_extended_glob",
+                side_effect=lambda base, pattern: (
+                    [str(pool_file)] if "machineconfigpools" in pattern else []
+                ),
+            ), mock.patch.object(
+                Path, "glob", side_effect=_selective_glob, autospec=True
+            ):
+                docs, report = discover_cluster_state(tmp)
+
+            self.assertEqual(
+                {d["resource_kind"] for d in docs},
+                {"ClusterVersion", "Node", "MachineConfigPool"},
+            )
+            self.assertTrue(report["files_long_path"])
+            self.assertNotIn(
+                "machineconfiguration.openshift.io/machineconfigpools/*.yaml",
+                report["missing_resources"],
+            )
+
     def test_missing_resources_are_reported_not_raised(self):
         with tempfile.TemporaryDirectory() as tmp:
             self._archive(Path(tmp))
@@ -630,7 +876,12 @@ class TestMachineConfigPoolNormalisation(unittest.TestCase):
             "3 ready", _by_reason(events, "MachineConfigPoolUpdated")["message"]
         )
 
-    def test_false_conditions_emit_nothing(self):
+    def test_false_conditions_emit_no_warnings(self):
+        """False pool conditions emit clearance, never a Warning.
+
+        MachineConfigPoolNotDegraded is the recovery evidence the Step 7
+        map clears a historical pool degradation with.
+        """
         docs = [
             _doc(
                 "MachineConfigPool",
@@ -645,4 +896,9 @@ class TestMachineConfigPoolNormalisation(unittest.TestCase):
             )
         ]
         events, _idx, _rep = pcs.run(docs)
-        self.assertEqual(events, [])
+        reasons = _reasons(events)
+        self.assertIn("MachineConfigPoolNotDegraded", reasons)
+        self.assertNotIn("MachineConfigPoolDegraded", reasons)
+        self.assertNotIn("MachineConfigPoolUpdated", reasons)
+        self.assertNotIn("MachineConfigPoolUpdating", reasons)
+        self.assertTrue(all(e["type"] == "Normal" for e in events))

@@ -60,7 +60,9 @@ def run(events: List[Dict[str, Any]], cfg: dict) -> Dict[str, List[Dict[str, Any
         "included_total": sum(included_by_kind.values()),
         "excluded_total": sum(excluded_by_kind.values()),
     }
-    cfg["_workload_groups"] = build_workload_groups(bucket_dict, cfg)
+    cfg["_workload_groups"] = build_workload_groups(
+        bucket_dict, cfg, cfg.get("_ownership_index")
+    )
     cfg["_entity_relationships"] = build_entity_relationships(bucket_dict)
     cfg["_sort_precision_warnings"] = _precision_warnings(bucket_dict)
 

@@ -40,6 +40,15 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from intelliaide.coe.step3_entity.ownership import (
+    OWNERSHIP_DIRECT,
+    OWNERSHIP_EVENT_FALLBACK,
+    lookup_workload,
+    owner_group_key,
+    pod_terminated,
+    resolve_pod,
+    workload_fully_available,
+)
 from intelliaide.coe.step7_combine.entity_keys import (
     is_pod_entity_key,
     namespace_from_entity_key,
@@ -205,17 +214,31 @@ def _clean_entity(data: dict, hard_failure: frozenset) -> dict:
 # Without this, a Node with MemoryPressure=True at 09:00 and Ready=True at
 # 10:00 was classified "normal", because the later Ready transition looked
 # like a happy ending for the pressure warning.
+#
+# NodeNotReadyTransition is condition-scoped too: Starting (kubelet coming
+# up) does not establish restored Node readiness, only NodeReadyTransition
+# does. MachineConfigPoolDegraded is cleared by MachineConfigPoolNotDegraded
+# (snapshot free of degradation), never by MachineConfigPoolUpdated: a
+# pool can hold Updated=True and degraded machines at once, and the
+# snapshot itself contradicts "recovered" then.
 DEFAULT_CONDITION_RECOVERY_REASONS = {
     "NodeMemoryPressure": ("NodeHasSufficientMemory",),
     "NodeDiskPressure": ("NodeHasNoDiskPressure",),
     "NodePIDPressure": ("NodeHasSufficientPID",),
     "NodeNetworkUnavailable": ("NodeNetworkAvailable", "ConnectivityRestored"),
+    "NodeNotReadyTransition": ("NodeReadyTransition",),
     "NodeCordoned": ("Uncordon",),
     "ClusterOperatorDegraded": ("ClusterOperatorNotDegraded",),
     "ClusterOperatorUnavailable": ("ClusterOperatorAvailable",),
     "ClusterVersionFailing": ("ClusterVersionNotFailing",),
-    "MachineConfigPoolDegraded": ("MachineConfigPoolUpdated",),
+    "MachineConfigPoolDegraded": ("MachineConfigPoolNotDegraded",),
 }
+
+# Owner kinds whose replica semantics allow sibling supersession. Pods
+# owned by ConfigMaps / Nodes (static pods) have no sibling semantics.
+_SUPERSEDE_OWNER_KINDS = frozenset(
+    {"Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job"}
+)
 
 
 def _condition_recovery_rules(cfg7: dict) -> dict:
@@ -294,6 +317,31 @@ def _counts_as_warning(step: dict, rules: dict) -> bool:
     return _reason_in(step.get("reason", ""), rules["hard_failure"])
 
 
+def _step_datetime(step: dict, prefer_last: bool = True) -> Optional[datetime]:
+    """Parse a chain step's timestamp (last_seen preferred by default)."""
+    if prefer_last:
+        value = step.get("last_seen") or step.get("first_seen") or ""
+    else:
+        value = step.get("first_seen") or step.get("last_seen") or ""
+    return _parse_timestamp(value)
+
+
+def _recovery_follows_failure(warn_step: dict, recovery_step: dict) -> bool:
+    """True when the recovery demonstrably post-dates the last failure seen.
+
+    Compares the recovery's first observation against the warning's last
+    occurrence: a recovery landing inside an aggregated failure interval
+    (warning 09:00–11:00, recovery 10:00) does not clear it. When either
+    side lacks a parsable timestamp there is nothing to compare, so chain
+    position is the only evidence and the positional verdict stands.
+    """
+    warn_ts = _step_datetime(warn_step)
+    recovery_ts = _step_datetime(recovery_step, prefer_last=False)
+    if warn_ts is None or recovery_ts is None:
+        return True
+    return recovery_ts > warn_ts
+
+
 def _warning_recovered_before_next(
     chain: List[dict],
     warn_index: int,
@@ -305,15 +353,23 @@ def _warning_recovered_before_next(
     only its matching counter-condition counts: the snapshot still
     reports the condition as true, so an unrelated positive step such as
     NodeReadyTransition must not clear it.
+
+    The recovery must also post-date the warning's last recorded
+    occurrence -- walking chain order alone let an in-flight recovery
+    clear a failure whose aggregate interval still contained later
+    occurrences.
     """
-    warn_reason = chain[warn_index].get("reason", "")
+    warn_step = chain[warn_index]
+    warn_reason = warn_step.get("reason", "")
     specific = _recovery_reasons_for(warn_reason, rules)
     accepted = specific if specific is not None else rules["happy_ending_reasons"]
 
     for j in range(warn_index + 1, len(chain)):
         if _counts_as_warning(chain[j], rules):
             return False
-        if _reason_in(chain[j].get("reason", ""), accepted):
+        if _reason_in(chain[j].get("reason", ""), accepted) and (
+            specific is None or _recovery_follows_failure(warn_step, chain[j])
+        ):
             return True
     return False
 
@@ -382,7 +438,10 @@ def _unrecovered_condition_warnings(chain: List[dict], rules: dict) -> List[str]
     """Condition-scoped warnings in *chain* with no matching recovery after them.
 
     These describe state the snapshot still reports as true, so they block
-    a whole-entity downgrade no matter how the chain ends.
+    a whole-entity downgrade no matter how the chain ends. The matching
+    recovery must post-date the warning's last recorded occurrence: an
+    in-flight recovery inside a still-running failure interval does not
+    count.
     """
     unrecovered: List[str] = []
     for i, step in enumerate(chain):
@@ -393,7 +452,9 @@ def _unrecovered_condition_warnings(chain: List[dict], rules: dict) -> List[str]
         if accepted is None:
             continue
         if not any(
-            _reason_in(later.get("reason", ""), accepted) for later in chain[i + 1 :]
+            _reason_in(later.get("reason", ""), accepted)
+            and _recovery_follows_failure(step, later)
+            for later in chain[i + 1 :]
         ):
             unrecovered.append(reason)
     return unrecovered
@@ -529,39 +590,6 @@ def _chain_reached_started(chain: List[dict]) -> bool:
     return any(step.get("reason") == "Started" for step in chain)
 
 
-def _step_timestamp(step: dict) -> Optional[datetime]:
-    return _parse_timestamp(step.get("last_seen") or step.get("first_seen", ""))
-
-
-def _started_timestamp(chain: List[dict]) -> Optional[datetime]:
-    for step in chain:
-        if step.get("reason") == "Started":
-            ts = _step_timestamp(step)
-            if ts:
-                return ts
-    return None
-
-
-def _last_terminal_warning_timestamp(
-    chain: List[dict],
-    terminal_reasons: frozenset,
-) -> Optional[datetime]:
-    """Latest timestamp of a terminal-reason step, whatever its event type.
-
-    Terminal reasons (supersede_terminal_reasons) are failure reasons, and
-    Kubernetes reports some of them with type Normal (image-pull BackOff),
-    so eligibility is decided on the reason alone.
-    """
-    last_ts: Optional[datetime] = None
-    for step in chain:
-        if step.get("reason", "") not in terminal_reasons:
-            continue
-        ts = _step_timestamp(step)
-        if ts and (last_ts is None or ts > last_ts):
-            last_ts = ts
-    return last_ts
-
-
 def _chain_has_reason(chain: List[dict], reason: str) -> bool:
     return any(step.get("reason") == reason for step in chain)
 
@@ -592,60 +620,58 @@ def _installer_sort_key(parsed: dict) -> Tuple[int, int]:
     return (parsed["revision"], parsed["retry"])
 
 
-def _find_superseding_sibling(
+def _find_verified_superseder(
     ek: str,
-    ent: dict,
-    peers: List[Tuple[str, dict]],
-    terminal_reasons: frozenset,
-    require_same_revision: bool,
+    peers: List[dict],
 ) -> Optional[str]:
-    """Return entity key of a healthy sibling that supersedes this pod."""
-    chain = ent.get("chain", [])
-    if _chain_reached_started(chain):
-        return None
+    """Return the entity key of a snapshot-Ready sibling of the same owner.
 
-    warning_reasons = set(ent.get("warning_reasons") or [])
-    if not warning_reasons & terminal_reasons:
+    The peer must sit in the normal tier and its pod snapshot must report
+    Ready=True -- a bare ``Started`` event does not establish sustained
+    readiness. Ownership equality is already guaranteed by the group the
+    peers come from (verified owner UID, never a name prefix).
+    """
+    candidates: List[str] = []
+    for peer in peers:
+        peer_ek = peer["ek"]
+        if peer_ek == ek:
+            continue
+        if peer["ent"].get("severity") != "normal":
+            continue
+        pod_entry = peer.get("pod_entry")
+        if not isinstance(pod_entry, dict) or pod_entry.get("ready") is not True:
+            continue
+        candidates.append(peer_ek)
+    if not candidates:
         return None
+    return sorted(candidates)[0]
 
+
+def _owner_group_for_pod(
+    ownership: Optional[dict],
+    ns_map: Dict[str, str],
+    ek: str,
+) -> Optional[Tuple[Tuple[str, str, str, str], Optional[dict]]]:
+    """Resolve a pod entity key to (verified owner group key, pod entry).
+
+    Only ``direct`` / ``event_fallback`` ownership counts; a name-pattern
+    match is never ownership. Owner kinds without replica semantics
+    (ConfigMap, Node, ...) do not form supersession groups.
+    """
     pod_name = pod_name_from_entity_key(ek)
     if not pod_name:
         return None
-    parsed = _parse_deployment_pod(pod_name)
-    if not parsed:
+    ns = namespace_from_entity_key(ek, ns_map)
+    pod_entry = resolve_pod(ownership, ns, pod_name)
+    if not isinstance(pod_entry, dict):
         return None
-
-    failure_ts = _last_terminal_warning_timestamp(chain, terminal_reasons)
-    candidates: List[Tuple[datetime, str]] = []
-
-    for peer_ek, peer_ent in peers:
-        if peer_ek == ek:
-            continue
-        if peer_ent.get("severity") != "normal":
-            continue
-        peer_chain = peer_ent.get("chain", [])
-        if not _chain_reached_started(peer_chain):
-            continue
-
-        peer_parsed = _parse_deployment_pod(pod_name_from_entity_key(peer_ek) or "")
-        if not peer_parsed:
-            continue
-        if peer_parsed["workload"] != parsed["workload"]:
-            continue
-        if require_same_revision and peer_parsed["revision"] != parsed["revision"]:
-            continue
-
-        started_ts = _started_timestamp(peer_chain)
-        if not started_ts:
-            continue
-        if failure_ts and started_ts < failure_ts:
-            continue
-        candidates.append((started_ts, peer_ek))
-
-    if not candidates:
+    confidence = pod_entry.get("ownership_confidence")
+    if confidence not in (OWNERSHIP_DIRECT, OWNERSHIP_EVENT_FALLBACK):
         return None
-    candidates.sort(key=lambda item: item[0])
-    return candidates[0][1]
+    owner = pod_entry.get("owner") or {}
+    if owner.get("kind") not in _SUPERSEDE_OWNER_KINDS:
+        return None
+    return owner_group_key(owner), pod_entry
 
 
 def _find_superseding_installer(
@@ -694,8 +720,28 @@ def _apply_sibling_suppression(
     buckets: Dict[str, Dict[str, Any]],
     cfg7: dict,
     entity_namespaces: Optional[Dict[str, str]] = None,
+    ownership: Optional[dict] = None,
 ) -> int:
-    """Downgrade rollout/installer noise from requires_attention → normal.
+    """Downgrade *verified* rollout noise from requires_attention → normal.
+
+    A pod's failure is superseded only when every check passes:
+
+    * verified owner: both pods resolve to the same workload through the
+      ownership index (ownerReferences UIDs, or the SuccessfulCreate event
+      fallback). A shared name prefix is NOT ownership; without verified
+      ownership the failure classification is retained.
+    * the failing pod was deleted or terminated -- snapshot
+      ``deletionTimestamp`` / terminal phase, or a lifecycle-terminal step
+      (Killing, ...) in its own chain;
+    * a sibling pod of the same owner is Ready in the snapshot (a bare
+      ``Started`` event does not establish readiness);
+    * the owner workload achieved its desired replica availability
+      (Deployment availableReplicas, StatefulSet readyReplicas, DaemonSet
+      numberReady, Job completion). Unverifiable counts as *not*
+      superseded.
+
+    Installer pods (installer-<rev>[-retry-<n>]-<node>) keep the previous
+    revision-based supersession, which needs no ownership data.
 
     Returns the number of entities superseded.
     """
@@ -703,9 +749,15 @@ def _apply_sibling_suppression(
     terminal_reasons = frozenset(
         terminal if terminal is not None else DEFAULT_SUPERSEDE_TERMINAL_REASONS
     )
+    lifecycle_terminal_cfg = cfg7.get("lifecycle_terminal_reasons")
+    lifecycle_terminal = frozenset(
+        lifecycle_terminal_cfg
+        if lifecycle_terminal_cfg is not None
+        else DEFAULT_LIFECYCLE_TERMINAL_REASONS
+    )
     ns_map = _build_pod_namespace_map(buckets, entity_namespaces)
 
-    deployment_groups: Dict[str, List[Tuple[str, dict]]] = {}
+    owner_groups: Dict[Tuple[str, str, str, str], List[dict]] = {}
     installer_groups: Dict[str, List[Tuple[str, dict]]] = {}
 
     for tier_name, tier_data in buckets.items():
@@ -716,10 +768,12 @@ def _apply_sibling_suppression(
             if not pod:
                 continue
             ns = namespace_from_entity_key(ek, ns_map)
-            dep = _parse_deployment_pod(pod)
-            if dep and ns:
-                group_key = f"{ns}/{dep['workload']}"
-                deployment_groups.setdefault(group_key, []).append((ek, ent))
+            resolved = _owner_group_for_pod(ownership, ns_map, ek)
+            if resolved is not None:
+                gkey, pod_entry = resolved
+                owner_groups.setdefault(gkey, []).append(
+                    {"ek": ek, "ent": ent, "pod_entry": pod_entry}
+                )
                 continue
             inst = _parse_installer_pod(pod)
             if inst and ns:
@@ -729,23 +783,66 @@ def _apply_sibling_suppression(
     superseded_count = 0
     to_move: List[Tuple[str, str, dict]] = []
 
-    for _group, peers in deployment_groups.items():
-        for ek, ent in peers:
+    for gkey, peers in owner_groups.items():
+        _ns, owner_kind, _owner_uid, owner_name = gkey
+        # Group-level check: the owner workload must have achieved its
+        # desired replica availability, otherwise every failure in the
+        # group is retained (the workload is still short of replicas).
+        workload = lookup_workload(ownership, owner_kind, _ns, owner_name)
+        availability = workload_fully_available(workload)
+        if availability is not True:
+            continue
+
+        for peer in peers:
+            ek = peer["ek"]
+            ent = peer["ent"]
             if ent.get("severity") != "requires_attention":
                 continue
             warning_reasons = set(ent.get("warning_reasons") or [])
-            require_same_revision = "FailedMount" in warning_reasons
-            superseder = _find_superseding_sibling(
-                ek, ent, peers, terminal_reasons, require_same_revision
+            if not warning_reasons & terminal_reasons:
+                continue
+            chain = ent.get("chain", [])
+            if _chain_reached_started(chain):
+                continue
+            chain_terminal = any(
+                _reason_in(step.get("reason", ""), lifecycle_terminal)
+                for step in chain
             )
+            if not pod_terminated(peer.get("pod_entry"), chain_terminal):
+                continue
+            superseder = _find_verified_superseder(ek, peers)
             if not superseder:
                 continue
+
             updated = dict(ent)
             updated["severity"] = "normal"
             updated["superseded_by"] = superseder
             prior = list(updated.get("suppressed_warning_reasons") or [])
             updated["suppressed_warning_reasons"] = sorted(set(prior) | warning_reasons)
             updated.pop("warning_reasons", None)
+            # Resolution is recorded separately from severity: the history
+            # was a hard failure, it is currently superseded, and here is
+            # the evidence that was verified.
+            updated["historical_severity"] = "requires_attention"
+            updated["current_resolution"] = "superseded"
+            pod_entry = peer.get("pod_entry") or {}
+            updated["resolved_at"] = pod_entry.get("deletion_timestamp") or ""
+            updated["resolution_evidence"] = {
+                "superseded_by": superseder,
+                "owner": {
+                    "kind": owner_kind,
+                    "name": owner_name,
+                    "namespace": _ns,
+                },
+                "ownership_confidence": (peer.get("pod_entry") or {}).get(
+                    "ownership_confidence", ""
+                ),
+                "checks": {
+                    "pod_terminated": True,
+                    "replacement_ready": True,
+                    "workload_available": True,
+                },
+            }
             to_move.append((ek, superseder, updated))
 
     for _group, peers in installer_groups.items():
@@ -763,6 +860,15 @@ def _apply_sibling_suppression(
                 set(prior) | set(ent.get("warning_reasons") or [])
             )
             updated.pop("warning_reasons", None)
+            updated["historical_severity"] = "requires_attention"
+            updated["current_resolution"] = "superseded"
+            updated["resolution_evidence"] = {
+                "superseded_by": superseder,
+                "owner": {"kind": "Node", "name": _group.split("/", 1)[-1]},
+                "checks": {
+                    "later_revision_completed": True,
+                },
+            }
             to_move.append((ek, superseder, updated))
 
     for ek, _superseder, updated in to_move:
@@ -771,6 +877,126 @@ def _apply_sibling_suppression(
         superseded_count += 1
 
     return superseded_count
+
+
+def _annotate_resolution(
+    cleaned: dict,
+    tier: str,
+    warning_reasons: List[str],
+    suppressed: List[str],
+    rules: dict,
+) -> None:
+    """Record resolution separately from the current severity tier.
+
+    A downgraded entity keeps its historical severity, the fact that it is
+    currently recovered (not merely "normal"), when that was established,
+    and the evidence. Unresolved entities are marked as such, so consumers
+    never have to infer resolution from missing fields.
+    """
+    if tier == "normal" and suppressed:
+        historical = "investigate"
+        for reason in suppressed:
+            if _reason_in(reason, rules["hard_failure"]):
+                historical = "requires_attention"
+                break
+        cleaned["historical_severity"] = historical
+        cleaned["current_resolution"] = "recovered"
+        chain = cleaned.get("chain") or []
+        resolved_at = ""
+        ending_reason = ""
+        if chain:
+            last_step = chain[-1]
+            ending_reason = last_step.get("reason", "")
+            resolved_at = last_step.get("last_seen") or last_step.get("first_seen") or ""
+        cleaned["resolved_at"] = resolved_at
+        cleaned["resolution_evidence"] = {
+            "recovered_warnings": sorted(set(suppressed)),
+            "ending_reason": ending_reason,
+        }
+    elif tier in ("requires_attention", "investigate"):
+        cleaned["current_resolution"] = "unresolved"
+
+
+def _workload_group_cards(
+    buckets: Dict[str, Dict[str, Any]],
+    ownership: Optional[dict],
+    ns_map: Dict[str, str],
+) -> List[dict]:
+    """One card per verified workload owner; unowned pods stay singletons.
+
+    This is the grouping data for the Requires Attention view: pods that
+    share a verified owner (same Deployment/StatefulSet/DaemonSet/Job UID)
+    form one group, so three failing revisions of one workload render as
+    one card. Pods with unknown ownership are never merged with anything.
+    Grouping is display-only; suppression has its own verified checks.
+    """
+    groups: Dict[Tuple[str, str, str, str], dict] = {}
+    for tier in ("requires_attention", "investigate", "normal"):
+        for ek, ent in (buckets.get(tier) or {}).items():
+            if not is_pod_entity_key(ek):
+                continue
+            pod = pod_name_from_entity_key(ek)
+            if not pod:
+                continue
+            ns = namespace_from_entity_key(ek, ns_map)
+            entry = resolve_pod(ownership, ns, pod)
+            confidence = (entry or {}).get("ownership_confidence")
+            owner = None
+            if isinstance(entry, dict) and confidence in (
+                OWNERSHIP_DIRECT,
+                OWNERSHIP_EVENT_FALLBACK,
+            ):
+                owner = entry.get("owner") or None
+            if owner:
+                gkey = owner_group_key(owner)
+                label = (
+                    f"{owner.get('namespace') or ns}/{owner.get('kind')}/"
+                    f"{owner.get('name')}"
+                )
+            else:
+                confidence = "unknown"
+                gkey = ("", "Pod", "", f"{ns}/{pod}")
+                label = f"{ns or 'unknown'}/Pod/{pod}"
+            card = groups.setdefault(
+                gkey,
+                {
+                    "group_key": label,
+                    "owner": owner,
+                    "ownership_confidence": confidence,
+                    "entity_keys": [],
+                    "tiers": {
+                        "requires_attention": [],
+                        "investigate": [],
+                        "normal": [],
+                    },
+                    "warning_reasons": [],
+                },
+            )
+            card["entity_keys"].append(ek)
+            card["tiers"][tier].append(ek)
+            card["warning_reasons"].extend(ent.get("warning_reasons") or [])
+            card["warning_reasons"].extend(
+                ent.get("suppressed_warning_reasons") or []
+            )
+
+    cards: List[dict] = []
+    for _gkey, card in groups.items():
+        card["entity_keys"] = sorted(card["entity_keys"])
+        card["tiers"] = {tier: sorted(keys) for tier, keys in card["tiers"].items()}
+        card["warning_reasons"] = sorted(set(card["warning_reasons"]))
+        owner = card.get("owner") or {}
+        workload = None
+        if owner:
+            workload = lookup_workload(
+                ownership,
+                owner.get("kind", ""),
+                owner.get("namespace", ""),
+                owner.get("name", ""),
+            )
+        card["workload_available"] = workload_fully_available(workload)
+        cards.append(card)
+    cards.sort(key=lambda card: (-len(card["entity_keys"]), card["group_key"]))
+    return cards
 
 
 def categorise_chains(
@@ -815,6 +1041,7 @@ def categorise_chains(
     """
     cfg7 = cfg.get("step7_combine", {})
     entity_namespaces = cfg.get("entity_namespaces") or cfg7.get("entity_namespaces")
+    ownership = cfg.get("_ownership_index")
     include_investigate = cfg7.get("include_investigate", True)
     include_normal = cfg7.get("include_normal", False)
     suppress_recovered = cfg7.get("suppress_recovered_hard_failures", False)
@@ -840,12 +1067,15 @@ def categorise_chains(
             cleaned["warning_reasons"] = sorted(set(warning_reasons))
         if suppressed:
             cleaned["suppressed_warning_reasons"] = sorted(set(suppressed))
+        _annotate_resolution(cleaned, tier, warning_reasons, suppressed, severity_rules)
         buckets[tier][ek] = cleaned
         tier_warning_reasons[tier][ek] = warning_reasons
 
     superseded_count = 0
     if suppress_siblings:
-        superseded_count = _apply_sibling_suppression(buckets, cfg7, entity_namespaces)
+        superseded_count = _apply_sibling_suppression(
+            buckets, cfg7, entity_namespaces, ownership
+        )
 
     total_steps = 0
     for tier_data in buckets.values():
@@ -895,6 +1125,13 @@ def categorise_chains(
         result["investigate"] = buckets["investigate"]
     if include_normal:
         result["normal"] = buckets["normal"]
+
+    # Grouping data for the Requires Attention view: one card per verified
+    # workload owner. Display-only; the per-entity tiers above are
+    # unaffected by grouping.
+    result["workload_groups"] = _workload_group_cards(
+        buckets, ownership, _build_pod_namespace_map(buckets, entity_namespaces)
+    )
 
     return result
 

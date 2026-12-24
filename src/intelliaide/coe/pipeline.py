@@ -32,6 +32,7 @@ from intelliaide.coe.step1_parse.parse_normalize import (
 )
 from intelliaide.coe.step2_features.feature_engineering import run as step2_run
 from intelliaide.coe.step3_entity.entity_bucket import run as step3_run
+from intelliaide.coe.step3_entity.ownership import build_ownership_index
 from intelliaide.coe.step5_merge.merge_clusters import run as step5_run
 from intelliaide.coe.step7_combine.combine_outputs import (
     build_entity_namespace_map,
@@ -137,21 +138,25 @@ def _cluster_state_roots(cfg: dict, events: List[Dict[str, Any]]) -> List[str]:
 
 
 def run_cluster_state(cfg: dict, events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Step 0 + cluster-state parse: fetch the 4 files, normalise to events.
+    """Step 0 + cluster-state parse: fetch resources, normalise to events.
 
     Returns the synthetic events (empty when disabled or unavailable) and
-    records the UID index on ``cfg`` for Step 2 identity repair.
+    records the UID index and the verified ownership index on ``cfg`` for
+    Step 2 identity repair and Step 3/7 grouping and supersession.
     """
     cs_cfg = cfg.get("cluster_state") or {}
     if not cs_cfg.get("enabled", True):
         return []
 
+    include_namespaced = cs_cfg.get("namespaced_resources", True)
     documents = []
     fetch_reports = []
     seen_files = set()
     # Roots are already deduplicated, so each archive is read exactly once.
     for root in _cluster_state_roots(cfg, events):
-        docs, report = discover_cluster_state(root)
+        docs, report = discover_cluster_state(
+            root, include_namespaced=include_namespaced
+        )
         if not report.get("cluster_scoped_found"):
             continue
         # Safety net only: distinct roots can still overlap when one
@@ -170,18 +175,42 @@ def run_cluster_state(cfg: dict, events: List[Dict[str, Any]]) -> List[Dict[str,
 
     cs_events, uid_index, parse_report = step1_cluster_state.run(documents, cfg)
 
+    # Verified ownership (Pod -> ReplicaSet -> Deployment through UIDs,
+    # SuccessfulCreate event fallback) from the fetched snapshots + the
+    # parsed namespaced events.
+    ownership_index = build_ownership_index(documents, events, cfg)
+    cfg["_ownership_index"] = ownership_index
+
     cfg["_cluster_state_uid_index"] = uid_index
     cfg["_cluster_state_report"] = {
         "found": True,
         "archive_roots": [r["archive_root"] for r in fetch_reports],
         "files_read": sum(r["files_read"] for r in fetch_reports),
         "files_failed": [f for r in fetch_reports for f in r["files_failed"]],
+        "files_long_path": [
+            f for r in fetch_reports for f in r.get("files_long_path", [])
+        ],
         "files_redacted": [
             f for r in fetch_reports for f in r.get("files_redacted", [])
         ],
         "missing_resources": sorted(
             {m for r in fetch_reports for m in r["missing_resources"]}
         ),
+        "namespaces_scanned": sum(
+            r.get("namespaces_scanned", 0) for r in fetch_reports
+        ),
+        "namespaced_resources_found": any(
+            r.get("namespaced_resources_found") for r in fetch_reports
+        ),
+        "missing_namespaced_resources": sorted(
+            {
+                m
+                for r in fetch_reports
+                for m in r.get("missing_namespaced_resources", [])
+                if r.get("namespaces_scanned")
+            }
+        ),
+        "ownership": ownership_index.get("report", {}),
         **parse_report,
     }
     return cs_events

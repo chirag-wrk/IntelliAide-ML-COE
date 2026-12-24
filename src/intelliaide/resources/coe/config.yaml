@@ -17,6 +17,12 @@ pipeline:
 cluster_state:
   enabled: true
   # archive_root: ""   # optional; else derived from event source paths
+  # Also fetch namespaced workload snapshots (namespaces/*/core/pods.yaml,
+  # apps/replicasets.yaml, apps/deployments.yaml, apps/daemonsets.yaml,
+  # apps/statefulsets.yaml, batch/jobs.yaml, batch/cronjobs.yaml) for the
+  # verified ownership index. Without them, pod ownership is unknown:
+  # grouping shows one card per pod and supersession never fires.
+  namespaced_resources: true
 
 step1_parse:
   dedup_mode: none                        # none | per_collection_event_uid
@@ -57,6 +63,15 @@ step3_entity:
     - ClusterVersion
     - ClusterOperator
     - MachineConfigPool
+    # Workload kinds: their events (SuccessfulCreate, FailedCreate, ...)
+    # were previously filtered out here, which hid ReplicaSet/Deployment
+    # level failures and made ownership resolution impossible downstream.
+    - ReplicaSet
+    - Deployment
+    - StatefulSet
+    - DaemonSet
+    - Job
+    - CronJob
   # workload_name_patterns:                 # regex; default strips -kf-N / -N suffix
   #   - "-kf-\\d+$"
     # OpenShift kinds -- uncomment as needed:
@@ -194,24 +209,34 @@ step7_combine:
     # Node and cluster level recovery
     - NodeReadyTransition
     - MachineConfigPoolUpdated
+    - MachineConfigPoolNotDegraded
+    - ClusterOperatorNotDegraded
+    - ClusterOperatorAvailable
+    - ClusterVersionNotFailing
+    - NodeNetworkAvailable
     - OSUpgradeApplied
     - ClusterUpgradeCompleted   # version suffix stripped before matching
 
   # Warnings that report a specific condition still being true in the
   # snapshot. These clear only on their matching counter-condition, never
   # on a generic positive step: a node can be Ready while memory pressure
-  # persists, so NodeReadyTransition must not downgrade NodeMemoryPressure.
+  # persists, so NodeReadyTransition must not downgrade NodeMemoryPressure,
+  # and Starting must not downgrade NodeNotReadyTransition.
+  # MachineConfigPoolDegraded clears on MachineConfigPoolNotDegraded (the
+  # snapshot shows no degradation) -- a later Updated condition does not
+  # reconcile degraded machines still present in the same snapshot.
   # Set to {} to fall back to the generic happy-ending behaviour.
   condition_recovery_reasons:
     NodeMemoryPressure: [NodeHasSufficientMemory]
     NodeDiskPressure: [NodeHasNoDiskPressure]
     NodePIDPressure: [NodeHasSufficientPID]
     NodeNetworkUnavailable: [NodeNetworkAvailable, ConnectivityRestored]
+    NodeNotReadyTransition: [NodeReadyTransition]
     NodeCordoned: [Uncordon]
     ClusterOperatorDegraded: [ClusterOperatorNotDegraded]
     ClusterOperatorUnavailable: [ClusterOperatorAvailable]
     ClusterVersionFailing: [ClusterVersionNotFailing]
-    MachineConfigPoolDegraded: [MachineConfigPoolUpdated]
+    MachineConfigPoolDegraded: [MachineConfigPoolNotDegraded]
 
 # Step 8 -- summary lists written into chronology_chains.json next to the
 # three tiers: warnings_to_review, node_operations, cascades and

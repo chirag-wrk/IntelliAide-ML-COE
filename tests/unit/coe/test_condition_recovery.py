@@ -139,3 +139,179 @@ def test_packaged_config_classifies_pressure_as_requires_attention():
     tier, reasons, _sup = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "NodeMemoryPressure" in reasons
+
+
+# ── Recovery must post-date the last failure occurrence ──────────────────
+
+
+def _stamped_step(reason, event_type, first, last=None):
+    return {
+        "reason": reason,
+        "event_type": event_type,
+        "cluster_key": f"node|{reason}|{event_type}|tmpl",
+        "first_seen": first,
+        "last_seen": last or first,
+    }
+
+
+def test_recovery_inside_failure_interval_does_not_clear():
+    """Aggregate warning 09:00–11:00, recovery at 10:00 -> still actionable.
+
+    Walking chain order alone let an in-flight recovery clear a failure
+    whose aggregate interval still contained later occurrences.
+    """
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00", "2026-01-01T11:00:00"),
+        _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T10:00:00"),
+    )
+    tier, reasons, _sup = _classify_entity(data, cfg7)
+    assert tier == "requires_attention"
+    assert "NodeMemoryPressure" in reasons
+
+
+def test_recovery_after_last_failure_clears():
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00", "2026-01-01T09:30:00"),
+        _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T09:45:00"),
+    )
+    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    assert tier == "normal"
+    assert "NodeMemoryPressure" in suppressed
+
+
+def test_starting_does_not_clear_node_not_ready():
+    """kubelet Starting does not establish restored Node readiness."""
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("NodeNotReadyTransition", "Warning", "2026-01-01T09:00:00"),
+        _stamped_step("Starting", "Normal", "2026-01-01T09:05:00"),
+    )
+    tier, reasons, _sup = _classify_entity(data, cfg7)
+    assert tier == "requires_attention"
+    assert "NodeNotReadyTransition" in reasons
+
+
+def test_node_ready_transition_clears_node_not_ready():
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("NodeNotReadyTransition", "Warning", "2026-01-01T09:00:00"),
+        _stamped_step("NodeReadyTransition", "Normal", "2026-01-01T09:05:00"),
+    )
+    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    assert tier == "normal"
+    assert "NodeNotReadyTransition" in suppressed
+
+
+def test_snapshot_clearance_clears_historical_warning():
+    """Degraded event at 09:00, snapshot NotDegraded at 11:00 -> normal."""
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("ClusterOperatorDegraded", "Warning", "2026-01-01T09:00:00"),
+        _stamped_step("ClusterOperatorNotDegraded", "Normal", "2026-01-01T11:00:00"),
+    )
+    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    assert tier == "normal"
+    assert "ClusterOperatorDegraded" in suppressed
+
+
+def test_pool_updated_does_not_clear_active_degradation():
+    """Degraded=True + degradedMachineCount=1 + later Updated -> actionable.
+
+    A single snapshot can hold both conditions; Updated does not reconcile
+    the machines still degraded in that same snapshot.
+    """
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("MachineConfigPoolDegraded", "Warning", "2026-01-01T09:00:00"),
+        _stamped_step("MachineConfigPoolUpdated", "Normal", "2026-01-01T10:00:00"),
+    )
+    tier, reasons, _sup = _classify_entity(data, cfg7)
+    assert tier == "requires_attention"
+    assert "MachineConfigPoolDegraded" in reasons
+
+
+def test_pool_not_degraded_clears_historical_degradation():
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _stamped_step("MachineConfigPoolDegraded", "Warning", "2026-01-01T09:00:00"),
+        _stamped_step("MachineConfigPoolNotDegraded", "Normal", "2026-01-01T10:00:00"),
+    )
+    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    assert tier == "normal"
+    assert "MachineConfigPoolDegraded" in suppressed
+
+
+def test_untimestamped_steps_keep_positional_behaviour():
+    """No timestamps to compare -> chain position decides (legacy paths)."""
+    cfg7 = load_default_coe_config()["step7_combine"]
+    data = _chain(
+        _step("NodeMemoryPressure", "Warning"),
+        _step("NodeHasSufficientMemory"),
+    )
+    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    assert tier == "normal"
+    assert "NodeMemoryPressure" in suppressed
+
+
+# ── Resolution recorded separately from severity ──────────────────────────
+
+
+def test_recovered_entity_carries_resolution_metadata():
+    from intelliaide.coe.step7_combine.combine_outputs import categorise_chains
+
+    cfg = load_default_coe_config()
+    cfg["step7_combine"]["include_normal"] = True
+    chains = {
+        "cluster/Node/node-a#uid=1": {
+            "chain": [
+                _stamped_step(
+                    "NodeMemoryPressure", "Warning",
+                    "2026-01-01T09:00:00", "2026-01-01T09:30:00",
+                ),
+                _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T09:45:00"),
+            ]
+        },
+    }
+    result = categorise_chains(chains, cfg)
+    entity = result["normal"]["cluster/Node/node-a#uid=1"]
+    assert entity["historical_severity"] == "requires_attention"
+    assert entity["current_resolution"] == "recovered"
+    assert entity["resolved_at"] == "2026-01-01T09:45:00"
+    evidence = entity["resolution_evidence"]
+    assert evidence["recovered_warnings"] == ["NodeMemoryPressure"]
+    assert evidence["ending_reason"] == "NodeHasSufficientMemory"
+
+
+def test_unresolved_entity_is_marked():
+    from intelliaide.coe.step7_combine.combine_outputs import categorise_chains
+
+    cfg = load_default_coe_config()
+    chains = {
+        "cluster/Node/node-a#uid=1": {
+            "chain": [
+                _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00"),
+            ]
+        },
+    }
+    result = categorise_chains(chains, cfg)
+    entity = result["requires_attention"]["cluster/Node/node-a#uid=1"]
+    assert entity["current_resolution"] == "unresolved"
+    assert "historical_severity" not in entity
+
+
+def test_healthy_entity_has_no_resolution_fields():
+    from intelliaide.coe.step7_combine.combine_outputs import categorise_chains
+
+    cfg = load_default_coe_config()
+    cfg["step7_combine"]["include_normal"] = True
+    chains = {
+        "ns/Pod/pod-a#uid=1": {
+            "chain": [_stamped_step("Started", "Normal", "2026-01-01T09:00:00")]
+        },
+    }
+    result = categorise_chains(chains, cfg)
+    entity = result["normal"]["ns/Pod/pod-a#uid=1"]
+    assert "current_resolution" not in entity
+    assert "historical_severity" not in entity
