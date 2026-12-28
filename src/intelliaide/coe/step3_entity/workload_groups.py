@@ -16,6 +16,7 @@ import re
 from collections import defaultdict
 from typing import Dict, List, Optional
 
+from intelliaide.coe.entity_keys import parse_entity_key
 from intelliaide.coe.step3_entity.ownership import (
     OWNERSHIP_DIRECT,
     OWNERSHIP_EVENT_FALLBACK,
@@ -80,7 +81,13 @@ def build_workload_groups(
         )
         label = ""
         if pod_name and ownership is not None:
-            entry = resolve_pod(ownership, str(namespace or ""), str(pod_name))
+            parsed = parse_entity_key(ek)
+            entry = resolve_pod(
+                ownership,
+                str(namespace or ""),
+                str(pod_name),
+                parsed.uid if parsed else "",
+            )
             confidence = (entry or {}).get("ownership_confidence")
             if confidence in (OWNERSHIP_DIRECT, OWNERSHIP_EVENT_FALLBACK):
                 label = _group_label(str(namespace or ""), entry.get("owner"))

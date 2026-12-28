@@ -2,7 +2,7 @@
 
 import pytest
 
-from intelliaide.coe.step7_combine.entity_keys import (
+from intelliaide.coe.entity_keys import (
     is_pod_entity_key,
     kind_from_entity_key,
     parse_entity_key,

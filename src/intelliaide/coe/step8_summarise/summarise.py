@@ -70,7 +70,7 @@ from intelliaide.coe.step7_combine.combine_outputs import (
     DEFAULT_HARD_FAILURE_REASONS,
     DEFAULT_WARNINGS_IGNORE_AFTER_TERMINAL,
 )
-from intelliaide.coe.step7_combine.entity_keys import parse_entity_key
+from intelliaide.coe.entity_keys import parse_entity_key
 from intelliaide.coe.step9_export.chronology_exports import write_coe_json
 
 # "Successfully assigned <ns>/<pod> to <node>".

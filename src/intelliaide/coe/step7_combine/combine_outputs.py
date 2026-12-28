@@ -49,9 +49,10 @@ from intelliaide.coe.step3_entity.ownership import (
     resolve_pod,
     workload_fully_available,
 )
-from intelliaide.coe.step7_combine.entity_keys import (
+from intelliaide.coe.entity_keys import (
     is_pod_entity_key,
     namespace_from_entity_key,
+    parse_entity_key,
     pod_name_from_entity_key,
 )
 
@@ -342,12 +343,12 @@ def _recovery_follows_failure(warn_step: dict, recovery_step: dict) -> bool:
     return recovery_ts > warn_ts
 
 
-def _warning_recovered_before_next(
+def _find_recovery_step(
     chain: List[dict],
     warn_index: int,
     rules: dict,
-) -> bool:
-    """True if a recovery step appears before the next Warning.
+) -> Optional[dict]:
+    """Return the first step that clears ``chain[warn_index]``, or None.
 
     For a condition-scoped warning (node pressure, operator degraded, …)
     only its matching counter-condition counts: the snapshot still
@@ -357,7 +358,12 @@ def _warning_recovered_before_next(
     The recovery must also post-date the warning's last recorded
     occurrence -- walking chain order alone let an in-flight recovery
     clear a failure whose aggregate interval still contained later
-    occurrences.
+    occurrences. None is returned when a later warning candidate appears
+    first: the intervening failure means the recovery did not hold.
+
+    The returned step is the verified recovery evidence for the
+    resolution annotation: its reason and timestamp are what
+    ``resolved_at`` may report.
     """
     warn_step = chain[warn_index]
     warn_reason = warn_step.get("reason", "")
@@ -366,20 +372,20 @@ def _warning_recovered_before_next(
 
     for j in range(warn_index + 1, len(chain)):
         if _counts_as_warning(chain[j], rules):
-            return False
+            return None
         if _reason_in(chain[j].get("reason", ""), accepted) and (
             specific is None or _recovery_follows_failure(warn_step, chain[j])
         ):
-            return True
-    return False
+            return chain[j]
+    return None
 
 
 def _collect_actionable_warnings(
     chain: List[dict],
     rules: dict,
     suppress_recovered_hard: bool = False,
-) -> Tuple[List[str], List[str]]:
-    """Return (actionable_warning_reasons, suppressed_warning_reasons).
+) -> Tuple[List[str], List[str], List[Tuple[str, str, Optional[dict]]]]:
+    """Return (actionable_warning_reasons, suppressed_warning_reasons, causes).
 
     Walks the chain step-by-step.  A warning candidate — a Warning-type
     step or a hard-failure reason (any type) — is suppressed when:
@@ -391,12 +397,19 @@ def _collect_actionable_warnings(
         candidate (per-warning recovery).  Hard-failure recovery requires
         ``suppress_recovered_hard`` to be True.
 
+    *causes* records, per suppressed candidate, ``(reason, kind, step)``:
+    kind is ``"filtered"`` for the two rule-based suppressions (step is
+    None) and ``"recovered"`` when a qualifying recovery step cleared it
+    (step is that step).  The resolution annotation needs this so a
+    warning hidden by a filtering rule is never presented as a recovery.
+
     The "nearest non-suppressed" look-back handles consecutive warnings
     after a terminal step, e.g. Killing → ProbeError(W) → Unhealthy(W)
     suppresses both ProbeError and Unhealthy.
     """
     actionable: List[str] = []
     suppressed: List[str] = []
+    causes: List[Tuple[str, str, Optional[dict]]] = []
     suppressed_indices: set = set()
 
     for i, step in enumerate(chain):
@@ -407,6 +420,7 @@ def _collect_actionable_warnings(
         if _reason_in(reason, rules["investigate_exclude"]):
             suppressed.append(reason)
             suppressed_indices.add(i)
+            causes.append((reason, "filtered", None))
             continue
 
         prev_reason = ""
@@ -420,18 +434,21 @@ def _collect_actionable_warnings(
         ):
             suppressed.append(reason)
             suppressed_indices.add(i)
+            causes.append((reason, "filtered", None))
             continue
 
-        if _warning_recovered_before_next(chain, i, rules):
+        recovery = _find_recovery_step(chain, i, rules)
+        if recovery is not None:
             is_hard = _reason_in(reason, rules["hard_failure"])
             if not is_hard or suppress_recovered_hard:
                 suppressed.append(reason)
                 suppressed_indices.add(i)
+                causes.append((reason, "recovered", recovery))
                 continue
 
         actionable.append(reason)
 
-    return actionable, suppressed
+    return actionable, suppressed, causes
 
 
 def _unrecovered_condition_warnings(chain: List[dict], rules: dict) -> List[str]:
@@ -483,33 +500,63 @@ def _has_happy_ending(chain: List[dict], rules: dict) -> bool:
     return _reason_in(last_step.get("reason", ""), rules["happy_ending_reasons"])
 
 
-def _classify_entity(data: dict, cfg7: dict) -> Tuple[str, List[str], List[str]]:
+def _classify_entity(
+    data: dict, cfg7: dict
+) -> Tuple[str, List[str], List[str], Dict[str, Any]]:
     """Classify an entity into a severity tier.
 
     Returns:
-        (tier, actionable_warning_reasons, suppressed_warning_reasons)
+        (tier, actionable_warning_reasons, suppressed_warning_reasons,
+         resolution)
+
         tier is one of 'requires_attention', 'investigate', 'normal'.
+
+        resolution feeds ``_annotate_resolution``: ``filtered`` and
+        ``recovered`` split the suppressed reasons by the evidence behind
+        their suppression, and ``recovery_step`` is the chain step that
+        verified the recovery (None when the warnings were hidden by a
+        filtering rule only).
     """
     rules = _severity_rules(cfg7)
     chain = data.get("chain", [])
     suppress_recovered_hard = cfg7.get("suppress_recovered_hard_failures", False)
-    warning_reasons, suppressed = _collect_actionable_warnings(
+    warning_reasons, suppressed, causes = _collect_actionable_warnings(
         chain, rules, suppress_recovered_hard
     )
+    resolution: Dict[str, Any] = {
+        "filtered": [],
+        "recovered": [],
+        "recovery_step": None,
+    }
+    for reason, kind, step in causes:
+        if kind == "recovered":
+            resolution["recovered"].append(reason)
+            if step is not None:
+                resolution["recovery_step"] = step
+        else:
+            resolution["filtered"].append(reason)
+
+    def _happy_ending_clears() -> None:
+        # Entity-level downgrade: the chain's final step is the verified
+        # recovery for every remaining actionable warning.
+        resolution["recovered"].extend(warning_reasons)
+        resolution["recovery_step"] = chain[-1] if chain else None
 
     if not warning_reasons:
-        return "normal", [], suppressed
+        return "normal", [], suppressed, resolution
 
     if any(_reason_in(r, rules["hard_failure"]) for r in warning_reasons):
         suppress_recovered = cfg7.get("suppress_recovered_hard_failures", False)
         if suppress_recovered and _has_happy_ending(chain, rules):
-            return "normal", [], suppressed + warning_reasons
-        return "requires_attention", warning_reasons, suppressed
+            _happy_ending_clears()
+            return "normal", [], suppressed + warning_reasons, resolution
+        return "requires_attention", warning_reasons, suppressed, resolution
 
     if _has_happy_ending(chain, rules):
-        return "normal", [], suppressed + warning_reasons
+        _happy_ending_clears()
+        return "normal", [], suppressed + warning_reasons, resolution
 
-    return "investigate", warning_reasons, suppressed
+    return "investigate", warning_reasons, suppressed, resolution
 
 
 # ── Sibling / rollout supersession ────────────────────────────────────────
@@ -656,13 +703,17 @@ def _owner_group_for_pod(
 
     Only ``direct`` / ``event_fallback`` ownership counts; a name-pattern
     match is never ownership. Owner kinds without replica semantics
-    (ConfigMap, Node, ...) do not form supersession groups.
+    (ConfigMap, Node, ...) do not form supersession groups. A snapshot
+    entry whose UID conflicts with the entity key's UID is a different
+    pod object reusing the name: it is not ownership evidence, and its
+    readiness or termination must never be borrowed.
     """
     pod_name = pod_name_from_entity_key(ek)
     if not pod_name:
         return None
     ns = namespace_from_entity_key(ek, ns_map)
-    pod_entry = resolve_pod(ownership, ns, pod_name)
+    parsed = parse_entity_key(ek)
+    pod_entry = resolve_pod(ownership, ns, pod_name, parsed.uid if parsed else "")
     if not isinstance(pod_entry, dict):
         return None
     confidence = pod_entry.get("ownership_confidence")
@@ -882,16 +933,27 @@ def _apply_sibling_suppression(
 def _annotate_resolution(
     cleaned: dict,
     tier: str,
-    warning_reasons: List[str],
     suppressed: List[str],
+    resolution: dict,
     rules: dict,
 ) -> None:
     """Record resolution separately from the current severity tier.
 
-    A downgraded entity keeps its historical severity, the fact that it is
-    currently recovered (not merely "normal"), when that was established,
-    and the evidence. Unresolved entities are marked as such, so consumers
-    never have to infer resolution from missing fields.
+    Resolution meanings (one per entity):
+
+    * ``recovered`` -- a qualifying step in the chain verifies that a
+      failure cleared; ``resolved_at`` is that step's timestamp.
+    * ``superseded`` -- a verified replacement pod meets the readiness
+      and workload checks (sibling suppression records this itself).
+    * ``suppressed`` -- a filtering rule (teardown noise, excluded
+      reason) hid the warning; no recovery is claimed and no
+      ``resolved_at`` is invented from the warning's own timestamp.
+    * ``unresolved`` -- the failure remains actionable.
+
+    A downgraded entity keeps its historical severity either way, so
+    consumers never have to infer resolution from missing fields.  Chains
+    holding both filtered and recovered warnings keep the two kinds of
+    evidence separate in ``resolution_evidence``.
     """
     if tier == "normal" and suppressed:
         historical = "investigate"
@@ -900,19 +962,26 @@ def _annotate_resolution(
                 historical = "requires_attention"
                 break
         cleaned["historical_severity"] = historical
-        cleaned["current_resolution"] = "recovered"
-        chain = cleaned.get("chain") or []
-        resolved_at = ""
-        ending_reason = ""
-        if chain:
-            last_step = chain[-1]
-            ending_reason = last_step.get("reason", "")
-            resolved_at = last_step.get("last_seen") or last_step.get("first_seen") or ""
-        cleaned["resolved_at"] = resolved_at
-        cleaned["resolution_evidence"] = {
-            "recovered_warnings": sorted(set(suppressed)),
-            "ending_reason": ending_reason,
-        }
+        step = resolution.get("recovery_step") or None
+        filtered = sorted(set(resolution.get("filtered") or []))
+        recovered = sorted(set(resolution.get("recovered") or []))
+        if step is not None:
+            cleaned["current_resolution"] = "recovered"
+            cleaned["resolved_at"] = (
+                step.get("last_seen") or step.get("first_seen") or ""
+            )
+            evidence: Dict[str, Any] = {
+                "recovered_warnings": recovered,
+                "ending_reason": step.get("reason", ""),
+            }
+            if filtered:
+                # Both kinds present: keep per-warning evidence separate.
+                evidence["filtered_warnings"] = filtered
+        else:
+            cleaned["current_resolution"] = "suppressed"
+            cleaned.pop("resolved_at", None)
+            evidence = {"filtered_warnings": filtered}
+        cleaned["resolution_evidence"] = evidence
     elif tier in ("requires_attention", "investigate"):
         cleaned["current_resolution"] = "unresolved"
 
@@ -935,11 +1004,12 @@ def _workload_group_cards(
         for ek, ent in (buckets.get(tier) or {}).items():
             if not is_pod_entity_key(ek):
                 continue
+            parsed = parse_entity_key(ek)
             pod = pod_name_from_entity_key(ek)
             if not pod:
                 continue
             ns = namespace_from_entity_key(ek, ns_map)
-            entry = resolve_pod(ownership, ns, pod)
+            entry = resolve_pod(ownership, ns, pod, parsed.uid if parsed else "")
             confidence = (entry or {}).get("ownership_confidence")
             owner = None
             if isinstance(entry, dict) and confidence in (
@@ -955,12 +1025,20 @@ def _workload_group_cards(
                 )
             else:
                 confidence = "unknown"
-                gkey = ("", "Pod", "", f"{ns}/{pod}")
+                # The full entity key keeps distinct pod lifecycles apart:
+                # two unowned pods sharing a namespace and name are
+                # separate objects (different UIDs) and must never share
+                # one card on the name alone.
+                gkey = ("", "Pod", "", ek)
                 label = f"{ns or 'unknown'}/Pod/{pod}"
+            # Machine identity for the exported group_key (unique per
+            # card); the short label stays available for display.
+            card_key = label if owner else ek
             card = groups.setdefault(
                 gkey,
                 {
-                    "group_key": label,
+                    "group_key": card_key,
+                    "label": label,
                     "owner": owner,
                     "ownership_confidence": confidence,
                     "entity_keys": [],
@@ -1061,13 +1139,15 @@ def categorise_chains(
 
     for ek, data in chains.items():
         cleaned = _clean_entity(data, severity_rules["hard_failure"])
-        tier, warning_reasons, suppressed = _classify_entity(cleaned, cfg7)
+        tier, warning_reasons, suppressed, resolution = _classify_entity(
+            cleaned, cfg7
+        )
         cleaned["severity"] = tier
         if warning_reasons:
             cleaned["warning_reasons"] = sorted(set(warning_reasons))
         if suppressed:
             cleaned["suppressed_warning_reasons"] = sorted(set(suppressed))
-        _annotate_resolution(cleaned, tier, warning_reasons, suppressed, severity_rules)
+        _annotate_resolution(cleaned, tier, suppressed, resolution, severity_rules)
         buckets[tier][ek] = cleaned
         tier_warning_reasons[tier][ek] = warning_reasons
 
@@ -1128,9 +1208,17 @@ def categorise_chains(
 
     # Grouping data for the Requires Attention view: one card per verified
     # workload owner. Display-only; the per-entity tiers above are
-    # unaffected by grouping.
+    # unaffected by grouping. Membership follows the same tier visibility
+    # flags as the exported tiers: a card must never reference an entity
+    # key that this document omits, so hidden peers cannot leak through
+    # entity_keys, tiers or warning_reasons.
+    visible = {
+        tier: result[tier]
+        for tier in ("requires_attention", "investigate", "normal")
+        if tier in result
+    }
     result["workload_groups"] = _workload_group_cards(
-        buckets, ownership, _build_pod_namespace_map(buckets, entity_namespaces)
+        visible, ownership, _build_pod_namespace_map(visible, entity_namespaces)
     )
 
     return result

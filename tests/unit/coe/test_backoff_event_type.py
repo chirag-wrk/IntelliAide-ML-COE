@@ -43,14 +43,14 @@ def _step(reason, event_type="Normal"):
 def test_image_pull_backoff_normal_type_is_requires_attention():
     """An image-pull back-off (BackOff, type Normal) is not healthy."""
     data = _chain(_step("Pulling"), _step("BackOff"))
-    tier, reasons, _suppressed = _classify_entity(data, CFG7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert "BackOff" in reasons
 
 
 def test_restart_backoff_warning_type_still_requires_attention():
     data = _chain(_step("BackOff", "Warning"))
-    tier, reasons, _suppressed = _classify_entity(data, CFG7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert "BackOff" in reasons
 
@@ -58,14 +58,14 @@ def test_restart_backoff_warning_type_still_requires_attention():
 def test_recovered_image_pull_backoff_downgrades_to_normal():
     """A later Pulled happy ending still suppresses the hard failure."""
     data = _chain(_step("BackOff"), _step("Pulled"))
-    tier, _reasons, suppressed = _classify_entity(data, CFG7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "normal"
     assert "BackOff" in suppressed
 
 
 def test_still_failing_image_pull_backoff_has_no_happy_ending():
     data = _chain(_step("BackOff"))
-    tier, reasons, _suppressed = _classify_entity(data, CFG7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert reasons == ["BackOff"]
 
@@ -74,7 +74,7 @@ def test_packaged_config_classifies_image_pull_backoff():
     """End-to-end over the shipped rules, not a hand-built cfg."""
     cfg7 = load_default_coe_config()["step7_combine"]
     data = _chain(_step("Pulling"), _step("BackOff"))
-    tier, reasons, _suppressed = _classify_entity(data, cfg7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "BackOff" in reasons
 
@@ -181,11 +181,14 @@ def _pod_entry(
     terminated=True,
     owner=None,
     confidence="direct",
+    uid=None,
 ):
+    # uid defaults to a per-name value; tests that assert verified
+    # ownership must pass the UID their entity key carries (#uid=...).
     return {
         "namespace": ns,
         "name": name,
-        "uid": f"uid-{name}",
+        "uid": uid or f"uid-{name}",
         "phase": "Succeeded" if terminated else "Pending",
         "deletion_timestamp": "2026-01-01T10:05:00Z" if terminated else "",
         "ready": ready,
@@ -259,9 +262,11 @@ def _supersession_buckets(started_at, *, terminated=True, available=2, spec=2):
                 ready=False,
                 terminated=terminated,
                 owner=owner,
+                uid="old",
             ),
             ("demo", "web-7666b9ddd7-vwxyz"): _pod_entry(
-                "web-7666b9ddd7-vwxyz", ready=True, terminated=False, owner=owner
+                "web-7666b9ddd7-vwxyz", ready=True, terminated=False, owner=owner,
+                uid="new",
             ),
         },
         {("Deployment", "demo", "web"): _deployment_workload(spec=spec, available=available)},

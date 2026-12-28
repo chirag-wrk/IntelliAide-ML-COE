@@ -19,11 +19,14 @@ def _deployment_pod_name(workload: str, revision: str, pod_id: str = "s5q4d") ->
     return f"{workload}-{revision}-{pod_id}"
 
 
-def _pod_entry(name, ns, owner, *, ready, phase="Running", deleted=False):
+def _pod_entry(name, ns, owner, *, ready, phase="Running", deleted=False, uid=None):
+    # uid defaults to a per-name value; tests that assert verified
+    # ownership must pass the UID their entity key carries (#uid=...), so
+    # the resolve_pod UID check sees the same object.
     return {
         "namespace": ns,
         "name": name,
-        "uid": f"uid-{name}",
+        "uid": uid or f"uid-{name}",
         "phase": phase,
         "deletion_timestamp": "2026-01-01T10:05:00Z" if deleted else "",
         "ready": ready,
@@ -103,10 +106,10 @@ def test_sibling_suppression_with_namespace_pod_keys():
         {
             ("demo", "web-7666b9ddd7-abcde"): _pod_entry(
                 "web-7666b9ddd7-abcde", "demo", owner,
-                ready=False, phase="Succeeded",
+                ready=False, phase="Succeeded", uid="old",
             ),
             ("demo", "web-7666b9ddd7-vwxyz"): _pod_entry(
-                "web-7666b9ddd7-vwxyz", "demo", owner, ready=True
+                "web-7666b9ddd7-vwxyz", "demo", owner, ready=True, uid="new"
             ),
         },
         {("Deployment", "demo", "web"): _deployment_workload("demo", "web", 2, 2)},
@@ -159,13 +162,13 @@ def test_unavailable_deployment_retains_failure():
         {
             ("demo", "web-7666b9ddd7-aaaaa"): _pod_entry(
                 "web-7666b9ddd7-aaaaa", "demo", owner,
-                ready=False, phase="Pending",
+                ready=False, phase="Pending", uid="a",
             ),
             ("demo", "web-7666b9ddd7-bbbbb"): _pod_entry(
-                "web-7666b9ddd7-bbbbb", "demo", owner, ready=True
+                "web-7666b9ddd7-bbbbb", "demo", owner, ready=True, uid="b"
             ),
             ("demo", "web-7666b9ddd7-ccccc"): _pod_entry(
-                "web-7666b9ddd7-ccccc", "demo", owner, ready=True
+                "web-7666b9ddd7-ccccc", "demo", owner, ready=True, uid="c"
             ),
         },
         # 2 of 3 required replicas available -> not superseded.
@@ -198,11 +201,11 @@ def test_not_ready_sibling_retains_failure():
         {
             ("demo", "web-7666b9ddd7-aaaaa"): _pod_entry(
                 "web-7666b9ddd7-aaaaa", "demo", owner,
-                ready=False, phase="Succeeded",
+                ready=False, phase="Succeeded", uid="a",
             ),
             # Started, but the snapshot does not report Ready=True.
             ("demo", "web-7666b9ddd7-bbbbb"): _pod_entry(
-                "web-7666b9ddd7-bbbbb", "demo", owner, ready=False
+                "web-7666b9ddd7-bbbbb", "demo", owner, ready=False, uid="b"
             ),
         },
         {("Deployment", "demo", "web"): _deployment_workload("demo", "web", 2, 2)},
@@ -264,10 +267,10 @@ def test_same_name_prefix_different_owners_never_suppress():
         {
             ("demo", "collect-29533800-d6lkg"): _pod_entry(
                 "collect-29533800-d6lkg", "demo", owner_a,
-                ready=False, phase="Succeeded",
+                ready=False, phase="Succeeded", uid="a",
             ),
             ("demo", "collect-29533815-xn9qv"): _pod_entry(
-                "collect-29533815-xn9qv", "demo", owner_b, ready=True
+                "collect-29533815-xn9qv", "demo", owner_b, ready=True, uid="b"
             ),
         },
         {
@@ -307,13 +310,13 @@ def test_workload_group_cards_group_by_verified_owner():
     ]
     pods = {
         ("demo-storage", "demo-db-0-6b5b55c789-8xk2p"): _pod_entry(
-            "demo-db-0-6b5b55c789-8xk2p", "demo-storage", owner, ready=False
+            "demo-db-0-6b5b55c789-8xk2p", "demo-storage", owner, ready=False, uid="a"
         ),
         ("demo-storage", "demo-db-0-545f775dd5-q4w7n"): _pod_entry(
-            "demo-db-0-545f775dd5-q4w7n", "demo-storage", owner, ready=False
+            "demo-db-0-545f775dd5-q4w7n", "demo-storage", owner, ready=False, uid="b"
         ),
         ("demo-storage", "demo-db-0-684d7cc745-z9m3t"): _pod_entry(
-            "demo-db-0-684d7cc745-z9m3t", "demo-storage", owner, ready=False
+            "demo-db-0-684d7cc745-z9m3t", "demo-storage", owner, ready=False, uid="c"
         ),
     }
     workloads = {
@@ -398,7 +401,7 @@ def test_underscored_non_version_reason_is_left_alone():
 
 def test_degraded_operator_requires_attention():
     data = _chain(_step("ClusterOperatorDegraded", "Warning"))
-    tier, reasons, _sup = _classify_entity(
+    tier, reasons, _sup, _resolution = _classify_entity(
         data, {"hard_failure_reasons": ["ClusterOperatorDegraded"]}
     )
     assert tier == "requires_attention"
@@ -408,7 +411,7 @@ def test_degraded_operator_requires_attention():
 def test_partial_upgrade_matches_on_stem():
     """Config lists the stem; the reason carries a version suffix."""
     data = _chain(_step("ClusterUpgradePartial_4.19.18", "Warning"))
-    tier, _reasons, _sup = _classify_entity(
+    tier, _reasons, _sup, _resolution = _classify_entity(
         data, {"hard_failure_reasons": ["ClusterUpgradePartial"]}
     )
     assert tier == "requires_attention"
@@ -419,7 +422,7 @@ def test_completed_upgrade_is_a_happy_ending():
         _step("ClusterUpgradePartial_4.19.18", "Warning"),
         _step("ClusterUpgradeCompleted_4.20.3"),
     )
-    tier, _reasons, _sup = _classify_entity(
+    tier, _reasons, _sup, _resolution = _classify_entity(
         data,
         {
             "hard_failure_reasons": ["ClusterUpgradePartial"],
@@ -436,7 +439,7 @@ def test_restart_suppresses_following_unreachable_warning():
         _step("Reboot"),
         _step("NodeNotReadyTransition", "Warning"),
     )
-    tier, _reasons, suppressed = _classify_entity(
+    tier, _reasons, suppressed, _resolution = _classify_entity(
         data,
         {
             "lifecycle_terminal_reasons": ["Reboot"],
@@ -450,7 +453,7 @@ def test_restart_suppresses_following_unreachable_warning():
 
 def test_disk_pressure_requires_attention():
     data = _chain(_step("NodeDiskPressure", "Warning"))
-    tier, _reasons, _sup = _classify_entity(
+    tier, _reasons, _sup, _resolution = _classify_entity(
         data, {"hard_failure_reasons": ["NodeDiskPressure"]}
     )
     assert tier == "requires_attention"
@@ -458,6 +461,6 @@ def test_disk_pressure_requires_attention():
 
 def test_healthy_node_chain_is_normal():
     data = _chain(_step("NodeReadyTransition"))
-    tier, reasons, _sup = _classify_entity(data, {})
+    tier, reasons, _sup, _resolution = _classify_entity(data, {})
     assert tier == "normal"
     assert reasons == []

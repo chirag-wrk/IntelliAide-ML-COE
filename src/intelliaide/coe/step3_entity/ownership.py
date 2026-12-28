@@ -132,6 +132,29 @@ def _controller_ref(owner_refs: Any) -> Optional[dict]:
     return None
 
 
+# Owner kinds that live in a namespace and therefore inherit the namespace
+# of the resource that references them. ownerReferences never carry a
+# namespace of their own: without inheritance the resolved owner keeps an
+# empty namespace, the workload lookup -- keyed by (kind, namespace, name)
+# -- misses, and a verified replacement pod can never clear a failure.
+_NAMESPACED_OWNER_KINDS = _REPLICA_WORKLOAD_KINDS | {"CronJob"}
+
+
+def _scoped_owner(ref: Optional[dict], namespace: str) -> Optional[dict]:
+    """Return *ref* with *namespace* inherited for namespaced owner kinds.
+
+    Replica workload kinds and CronJob are namespaced, so an owner
+    reference recorded by a namespaced resource belongs to the same
+    namespace as that resource. Cluster-scoped owners (Node for static
+    pods, ...) keep their own scope: their namespace stays empty.
+    """
+    if not ref:
+        return None
+    if ref.get("kind") not in _NAMESPACED_OWNER_KINDS:
+        return ref
+    return {**ref, "namespace": ref.get("namespace") or namespace}
+
+
 def owner_group_key(owner: dict) -> Tuple[str, str, str, str]:
     """Stable grouping key for a resolved owner.
 
@@ -193,7 +216,9 @@ def _workload_entry(kind: str, doc: dict, entry: dict) -> Optional[dict]:
         "namespace": namespace,
         "name": name,
         "uid": str(meta.get("uid") or ""),
-        "owner": _controller_ref(meta.get("ownerReferences")),
+        "owner": _scoped_owner(
+            _controller_ref(meta.get("ownerReferences")), namespace
+        ),
         "spec_replicas": _int_or_none(spec.get("replicas")),
     }
     if kind in ("Deployment", "ReplicaSet", "StatefulSet"):
@@ -215,6 +240,15 @@ def _workload_entry(kind: str, doc: dict, entry: dict) -> Optional[dict]:
         workload["failed"] = _int_or_none(status.get("failed"))
         completion = status.get("completionTime")
         workload["completion_time"] = str(completion) if completion else ""
+        # Completion evidence for workload_fully_available: the requested
+        # completions and the terminal conditions. A bare success count
+        # proves nothing -- one of three completions is an incomplete Job.
+        workload["completions"] = _int_or_none(spec.get("completions"))
+        workload["conditions"] = [
+            {"type": str(c.get("type") or ""), "status": str(c.get("status") or "")}
+            for c in (status.get("conditions") or [])
+            if isinstance(c, dict)
+        ]
     # CronJob creates Jobs, not pods; kept for ownership chains only.
     return workload
 
@@ -222,7 +256,9 @@ def _workload_entry(kind: str, doc: dict, entry: dict) -> Optional[dict]:
 def _resolve_direct_ownership(pods: dict, workloads: dict) -> None:
     """Fill owner/confidence for every pod covered by a resource snapshot."""
     for pod in pods.values():
-        controller = _controller_ref(pod.get("owner_references"))
+        controller = _scoped_owner(
+            _controller_ref(pod.get("owner_references")), pod["namespace"]
+        )
         if controller is None:
             continue
         ns = pod["namespace"]
@@ -384,13 +420,6 @@ def _resolve_event_fallback(
             }
             pods[(namespace, pod_name)] = entry
 
-        distinct_owners = {(m["owner_kind"], m["owner_name"]) for m in matches}
-        if len(distinct_owners) != 1:
-            entry["ownership_evidence"] = (
-                f"ambiguous SuccessfulCreate matches: {sorted(distinct_owners)}"
-            )
-            continue
-
         # Same cluster: the creation event and the resource snapshots must
         # come from the same collection when both carry an id.
         if doc_collection_ids:
@@ -404,20 +433,33 @@ def _resolve_event_fallback(
                 continue
             matches = compatible
 
-        # Consistent timestamps: the pod's own events must sit within the
-        # tolerance window of the creation event.
+        # Consistent timestamps and unambiguous identity: only candidates
+        # inside the tolerance window count, every surviving candidate
+        # must point at one owner identity, and the earliest is selected.
+        # Checking "any candidate is consistent" and then taking
+        # ``stamped[0]`` made the resolved owner depend on event order: a
+        # stale out-of-window event could win purely by being first.
         pod_first = _pod_first_event_ts(events, namespace, pod_name)
-        stamped = [m for m in matches if m["timestamp"] is not None]
-        if pod_first is None or not stamped:
+        if pod_first is None:
             continue
-        if not any(
-            abs((m["timestamp"] - pod_first).total_seconds())
+        valid = [
+            m
+            for m in matches
+            if m["timestamp"] is not None
+            and abs((m["timestamp"] - pod_first).total_seconds())
             <= _FALLBACK_TIMESTAMP_TOLERANCE_SECONDS
-            for m in stamped
-        ):
+        ]
+        if not valid:
             continue
-
-        match = stamped[0]
+        identities = {
+            (m["owner_kind"], m["owner_name"], m["owner_uid"]) for m in valid
+        }
+        if len(identities) != 1:
+            entry["ownership_evidence"] = (
+                f"ambiguous SuccessfulCreate matches: {sorted(identities)}"
+            )
+            continue
+        match = min(valid, key=lambda m: m["timestamp"])
         owner_kind, owner_name = match["owner_kind"], match["owner_name"]
         if owner_kind == "ReplicaSet":
             rs = workloads.get(("ReplicaSet", namespace, owner_name))
@@ -547,16 +589,33 @@ def build_ownership_index(
 
 
 def resolve_pod(
-    index: Optional[dict], namespace: str, pod_name: str
+    index: Optional[dict],
+    namespace: str,
+    pod_name: str,
+    uid: str = "",
 ) -> Optional[dict]:
-    """Look up one pod entry; unique match required when namespace is empty."""
+    """Look up one pod entry; unique match required when namespace is empty.
+
+    *uid* is the Pod UID from the chronology entity key, when it carries
+    one. A snapshot entry with a *different* UID is a different pod object
+    reusing the name -- a historical chain must never borrow that entry's
+    owner, readiness or termination evidence, so None is returned. An
+    empty *uid* (``#novuid`` keys) or an entry without a UID keeps the
+    previous fallback behaviour.
+    """
     if not isinstance(index, dict) or not pod_name:
         return None
     pods = index.get("pods") or {}
     if namespace:
-        return pods.get((namespace, pod_name))
-    matches = [p for (_ns, name), p in pods.items() if name == pod_name]
-    return matches[0] if len(matches) == 1 else None
+        entry = pods.get((namespace, pod_name))
+    else:
+        matches = [p for (_ns, name), p in pods.items() if name == pod_name]
+        entry = matches[0] if len(matches) == 1 else None
+    if entry is None:
+        return None
+    if uid and entry.get("uid") and uid != entry["uid"]:
+        return None
+    return entry
 
 
 def lookup_workload(
@@ -603,10 +662,25 @@ def workload_fully_available(workload: Optional[dict]) -> Optional[bool]:
             return None
         return ready >= desired
     if kind == "Job":
-        succeeded = workload.get("succeeded")
-        if succeeded is not None:
-            return succeeded >= 1
-        return bool(workload.get("completion_time"))
+        # Completion needs evidence: the Job's own terminal condition or
+        # completionTime. A positive success count alone proves nothing
+        # (one of three completions is an incomplete Job), and a
+        # work-queue Job without spec.completions stays unverified (None),
+        # which callers must treat as *not* superseded.
+        flags = {
+            c.get("type")
+            for c in workload.get("conditions") or []
+            if isinstance(c, dict) and str(c.get("status")) == "True"
+        }
+        if "Failed" in flags:
+            return False
+        if "Complete" in flags or workload.get("completion_time"):
+            return True
+        target = workload.get("completions")
+        done = workload.get("succeeded")
+        if target is not None and (done or 0) < target:
+            return False
+        return None
     return None
 
 

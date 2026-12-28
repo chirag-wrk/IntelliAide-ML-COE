@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 from urllib.parse import urlsplit
 
-from intelliaide.coe.step7_combine.entity_keys import kind_from_entity_key
+from intelliaide.coe.entity_keys import kind_from_entity_key
 
 CHRONOLOGY_HTML_NAME = "chronology_report.html"
 

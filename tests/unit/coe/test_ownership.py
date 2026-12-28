@@ -143,8 +143,30 @@ def test_workload_availability_requires_both_counts():
     assert workload_fully_available(
         {"kind": "Deployment", "spec_replicas": 3, "available_replicas": 2}
     ) is False
-    assert workload_fully_available({"kind": "Job", "succeeded": 0, "failed": 1}) is False
-    assert workload_fully_available({"kind": "Job", "succeeded": 1, "failed": 0}) is True
+    # Job availability needs completion evidence (F04 / G05): a Failed
+    # condition is terminal, a Complete condition proves success, and a
+    # success count below spec.completions is an incomplete Job. A
+    # work-queue Job without completions stays unverified (None).
+    assert workload_fully_available(
+        {
+            "kind": "Job",
+            "succeeded": 0,
+            "failed": 1,
+            "conditions": [{"type": "Failed", "status": "True"}],
+        }
+    ) is False
+    assert workload_fully_available(
+        {
+            "kind": "Job",
+            "succeeded": 3,
+            "completions": 3,
+            "conditions": [{"type": "Complete", "status": "True"}],
+        }
+    ) is True
+    assert workload_fully_available(
+        {"kind": "Job", "succeeded": 1, "completions": 3}
+    ) is False
+    assert workload_fully_available({"kind": "Job", "succeeded": 1}) is None
 
 
 def test_event_fallback_resolves_missing_pod_yaml():

@@ -43,7 +43,7 @@ def test_ready_does_not_clear_active_memory_pressure():
         _step("NodeMemoryPressure", "Warning"),
         _step("NodeReadyTransition"),
     )
-    tier, reasons, suppressed = _classify_entity(data, CFG7)
+    tier, reasons, suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert "NodeMemoryPressure" in reasons
     assert "NodeMemoryPressure" not in suppressed
@@ -54,7 +54,7 @@ def test_matching_counter_condition_clears_pressure():
         _step("NodeMemoryPressure", "Warning"),
         _step("NodeHasSufficientMemory"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, CFG7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "normal"
     assert "NodeMemoryPressure" in suppressed
 
@@ -65,7 +65,7 @@ def test_wrong_counter_condition_does_not_clear_pressure():
         _step("NodeMemoryPressure", "Warning"),
         _step("NodeHasNoDiskPressure"),
     )
-    tier, reasons, _sup = _classify_entity(data, CFG7)
+    tier, reasons, _sup, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert "NodeMemoryPressure" in reasons
 
@@ -76,7 +76,7 @@ def test_ready_still_clears_not_ready():
         _step("NodeNotReadyTransition", "Warning"),
         _step("NodeReadyTransition"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, CFG7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "normal"
     assert "NodeNotReadyTransition" in suppressed
 
@@ -84,7 +84,7 @@ def test_ready_still_clears_not_ready():
 def test_pod_warnings_keep_generic_happy_ending():
     """Non-condition warnings are unaffected by the scoped rule."""
     data = _chain(_step("BackOff", "Warning"), _step("Started"))
-    tier, _reasons, suppressed = _classify_entity(
+    tier, _reasons, suppressed, _resolution = _classify_entity(
         data,
         {
             "hard_failure_reasons": ["BackOff"],
@@ -106,7 +106,7 @@ def test_pod_warnings_keep_generic_happy_ending():
 )
 def test_condition_warnings_survive_unrelated_positive(warning):
     data = _chain(_step(warning, "Warning"), _step("NodeReadyTransition"))
-    tier, reasons, _sup = _classify_entity(data, CFG7)
+    tier, reasons, _sup, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert warning in reasons
 
@@ -118,7 +118,7 @@ def test_config_can_disable_condition_scoping():
         _step("NodeMemoryPressure", "Warning"),
         _step("NodeReadyTransition"),
     )
-    tier, _reasons, _sup = _classify_entity(data, cfg7)
+    tier, _reasons, _sup, _resolution = _classify_entity(data, cfg7)
     assert tier == "normal"
 
 
@@ -136,7 +136,7 @@ def test_packaged_config_classifies_pressure_as_requires_attention():
         _step("NodeMemoryPressure", "Warning"),
         _step("NodeReadyTransition"),
     )
-    tier, reasons, _sup = _classify_entity(data, cfg7)
+    tier, reasons, _sup, _resolution = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "NodeMemoryPressure" in reasons
 
@@ -165,7 +165,7 @@ def test_recovery_inside_failure_interval_does_not_clear():
         _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00", "2026-01-01T11:00:00"),
         _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T10:00:00"),
     )
-    tier, reasons, _sup = _classify_entity(data, cfg7)
+    tier, reasons, _sup, _resolution = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "NodeMemoryPressure" in reasons
 
@@ -176,7 +176,7 @@ def test_recovery_after_last_failure_clears():
         _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00", "2026-01-01T09:30:00"),
         _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T09:45:00"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "normal"
     assert "NodeMemoryPressure" in suppressed
 
@@ -188,7 +188,7 @@ def test_starting_does_not_clear_node_not_ready():
         _stamped_step("NodeNotReadyTransition", "Warning", "2026-01-01T09:00:00"),
         _stamped_step("Starting", "Normal", "2026-01-01T09:05:00"),
     )
-    tier, reasons, _sup = _classify_entity(data, cfg7)
+    tier, reasons, _sup, _resolution = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "NodeNotReadyTransition" in reasons
 
@@ -199,7 +199,7 @@ def test_node_ready_transition_clears_node_not_ready():
         _stamped_step("NodeNotReadyTransition", "Warning", "2026-01-01T09:00:00"),
         _stamped_step("NodeReadyTransition", "Normal", "2026-01-01T09:05:00"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "normal"
     assert "NodeNotReadyTransition" in suppressed
 
@@ -211,7 +211,7 @@ def test_snapshot_clearance_clears_historical_warning():
         _stamped_step("ClusterOperatorDegraded", "Warning", "2026-01-01T09:00:00"),
         _stamped_step("ClusterOperatorNotDegraded", "Normal", "2026-01-01T11:00:00"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "normal"
     assert "ClusterOperatorDegraded" in suppressed
 
@@ -227,7 +227,7 @@ def test_pool_updated_does_not_clear_active_degradation():
         _stamped_step("MachineConfigPoolDegraded", "Warning", "2026-01-01T09:00:00"),
         _stamped_step("MachineConfigPoolUpdated", "Normal", "2026-01-01T10:00:00"),
     )
-    tier, reasons, _sup = _classify_entity(data, cfg7)
+    tier, reasons, _sup, _resolution = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "MachineConfigPoolDegraded" in reasons
 
@@ -238,7 +238,7 @@ def test_pool_not_degraded_clears_historical_degradation():
         _stamped_step("MachineConfigPoolDegraded", "Warning", "2026-01-01T09:00:00"),
         _stamped_step("MachineConfigPoolNotDegraded", "Normal", "2026-01-01T10:00:00"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "normal"
     assert "MachineConfigPoolDegraded" in suppressed
 
@@ -250,7 +250,7 @@ def test_untimestamped_steps_keep_positional_behaviour():
         _step("NodeMemoryPressure", "Warning"),
         _step("NodeHasSufficientMemory"),
     )
-    tier, _reasons, suppressed = _classify_entity(data, cfg7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "normal"
     assert "NodeMemoryPressure" in suppressed
 
