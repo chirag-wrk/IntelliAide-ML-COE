@@ -38,12 +38,14 @@ def _pod_entry(name, ns, owner, *, ready, phase="Running", deleted=False, uid=No
     }
 
 
-def _deployment_workload(ns, name, spec, available):
+def _deployment_workload(ns, name, spec, available, uid=None):
+    # uid must equal the owner reference's UID: verified_workload only
+    # accepts the snapshot when they agree (N01).
     return {
         "kind": "Deployment",
         "namespace": ns,
         "name": name,
-        "uid": f"uid-{name}",
+        "uid": uid or f"uid-{name}",
         "owner": None,
         "spec_replicas": spec,
         "replicas": available,
@@ -321,7 +323,7 @@ def test_workload_group_cards_group_by_verified_owner():
     }
     workloads = {
         ("Deployment", "demo-storage", "demo-db-0"): _deployment_workload(
-            "demo-storage", "demo-db-0", 3, 2
+            "demo-storage", "demo-db-0", 3, 2, uid="dep-uid-1"
         )
     }
     ownership = _ownership(pods, workloads)
@@ -338,7 +340,10 @@ def test_workload_group_cards_group_by_verified_owner():
     multi = [c for c in cards if len(c["entity_keys"]) > 1]
     assert len(multi) == 1
     card = multi[0]
-    assert card["group_key"] == "demo-storage/Deployment/demo-db-0"
+    # group_key is the owner's identity (UID-bearing, N05); the display
+    # label keeps the short namespace/kind/name form.
+    assert card["group_key"] == "demo-storage/Deployment/demo-db-0#uid=dep-uid-1"
+    assert card["label"] == "demo-storage/Deployment/demo-db-0"
     assert card["ownership_confidence"] == "direct"
     assert sorted(card["entity_keys"]) == sorted(eks)
     assert card["tiers"]["requires_attention"] == sorted(eks)

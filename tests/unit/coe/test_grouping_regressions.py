@@ -273,7 +273,8 @@ def test_g04_same_verified_owner_still_shares_one_card():
     )
     multi = [c for c in cards if len(c["entity_keys"]) > 1]
     assert len(multi) == 1
-    assert multi[0]["group_key"] == "demo/Deployment/web"
+    assert multi[0]["group_key"] == "demo/Deployment/web#uid=dep-uid"
+    assert multi[0]["label"] == "demo/Deployment/web"
 
 
 # ── G05 — Job completion evidence (F04) ───────────────────────────────────

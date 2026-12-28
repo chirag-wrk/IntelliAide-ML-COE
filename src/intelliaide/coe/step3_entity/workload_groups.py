@@ -20,6 +20,7 @@ from intelliaide.coe.entity_keys import parse_entity_key
 from intelliaide.coe.step3_entity.ownership import (
     OWNERSHIP_DIRECT,
     OWNERSHIP_EVENT_FALLBACK,
+    POD_KIND,
     resolve_pod,
 )
 
@@ -55,6 +56,29 @@ def _group_label(namespace: str, owner: Optional[dict]) -> str:
     return f"{ns}/{owner.get('kind')}/{owner.get('name')}"
 
 
+def group_identity(
+    cluster_id: str, owner: Optional[dict], entity_key: str, namespace: str = ""
+) -> str:
+    """Stable grouping identity shared by step 3 and step 7.
+
+    ``namespace/kind/name`` is a *display* label: two Jobs named
+    ``demo/batch`` from different runs share it while being different
+    owners, so using it as the identity merged distinct workloads (and
+    exported one group key for two cards). The identity therefore
+    carries the owner UID -- and the cluster prefix, so identical names
+    in two clusters stay apart.
+
+    An owner without a UID cannot be told apart from a namesake, so the
+    entity key is used instead: one group per entity, never a merge on
+    unverifiable evidence.
+    """
+    if not owner or not owner.get("uid"):
+        return entity_key
+    label = _group_label(namespace, owner)
+    identity = f"{label}#uid={owner.get('uid')}"
+    return f"{cluster_id}|{identity}" if cluster_id else identity
+
+
 def build_workload_groups(
     buckets: Dict[str, List[dict]],
     cfg: dict,
@@ -73,24 +97,37 @@ def build_workload_groups(
         if not evs:
             continue
         sample = evs[0]
-        display = sample.get("display_name") or ek
-        pod_name = display.split("/", 1)[-1] if "/" in display else ""
+        parsed = parse_entity_key(ek)
+        # Only Pods resolve through the pod index. Without this guard a
+        # Job named like a Pod ("demo/Job/old" vs "demo/Pod/old") was
+        # looked up as that Pod and joined to its owner's group.
+        if parsed is None or parsed.kind != POD_KIND:
+            groups[ek].append(ek)
+            continue
+        pod_name = parsed.name
         involved = sample.get("involvedObject")
-        namespace = sample.get("namespace") or (
-            involved.get("namespace", "") if isinstance(involved, dict) else ""
+        namespace = (
+            parsed.namespace
+            or sample.get("namespace")
+            or (involved.get("namespace", "") if isinstance(involved, dict) else "")
         )
-        label = ""
+        identity = ""
         if pod_name and ownership is not None:
-            parsed = parse_entity_key(ek)
             entry = resolve_pod(
                 ownership,
                 str(namespace or ""),
                 str(pod_name),
-                parsed.uid if parsed else "",
+                parsed.uid,
+                parsed.cluster_id,
             )
             confidence = (entry or {}).get("ownership_confidence")
             if confidence in (OWNERSHIP_DIRECT, OWNERSHIP_EVENT_FALLBACK):
-                label = _group_label(str(namespace or ""), entry.get("owner"))
-        groups[label or ek].append(ek)
+                identity = group_identity(
+                    parsed.cluster_id,
+                    entry.get("owner"),
+                    ek,
+                    str(namespace or ""),
+                )
+        groups[identity or ek].append(ek)
 
     return {k: sorted(v) for k, v in sorted(groups.items())}

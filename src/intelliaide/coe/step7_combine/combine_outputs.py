@@ -43,12 +43,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from intelliaide.coe.step3_entity.ownership import (
     OWNERSHIP_DIRECT,
     OWNERSHIP_EVENT_FALLBACK,
-    lookup_workload,
     owner_group_key,
     pod_terminated,
     resolve_pod,
+    verified_workload,
     workload_fully_available,
 )
+from intelliaide.coe.step3_entity.workload_groups import group_identity
 from intelliaide.coe.entity_keys import (
     is_pod_entity_key,
     namespace_from_entity_key,
@@ -373,9 +374,13 @@ def _find_recovery_step(
     for j in range(warn_index + 1, len(chain)):
         if _counts_as_warning(chain[j], rules):
             return None
-        if _reason_in(chain[j].get("reason", ""), accepted) and (
-            specific is None or _recovery_follows_failure(warn_step, chain[j])
-        ):
+        # The interval guard applies to every reason, not only the
+        # condition-scoped ones: a Started at 10:00 does not clear a
+        # BackOff whose aggregated interval runs to 11:00. Chain order
+        # alone is not evidence of recovery.
+        if _reason_in(
+            chain[j].get("reason", ""), accepted
+        ) and _recovery_follows_failure(warn_step, chain[j]):
             return chain[j]
     return None
 
@@ -384,8 +389,8 @@ def _collect_actionable_warnings(
     chain: List[dict],
     rules: dict,
     suppress_recovered_hard: bool = False,
-) -> Tuple[List[str], List[str], List[Tuple[str, str, Optional[dict]]]]:
-    """Return (actionable_warning_reasons, suppressed_warning_reasons, causes).
+) -> Tuple[List[str], List[str], List[Tuple[str, str, Optional[dict]]], List[dict]]:
+    """Return (actionable, suppressed, causes, unresolved_steps).
 
     Walks the chain step-by-step.  A warning candidate — a Warning-type
     step or a hard-failure reason (any type) — is suppressed when:
@@ -403,6 +408,11 @@ def _collect_actionable_warnings(
     (step is that step).  The resolution annotation needs this so a
     warning hidden by a filtering rule is never presented as a recovery.
 
+    *unresolved_steps* holds the actual warning rows left actionable --
+    rows, not reasons, because two occurrences of one reason can end at
+    different times. A whole-entity downgrade must check its ending
+    step against every one of them.
+
     The "nearest non-suppressed" look-back handles consecutive warnings
     after a terminal step, e.g. Killing → ProbeError(W) → Unhealthy(W)
     suppresses both ProbeError and Unhealthy.
@@ -410,6 +420,7 @@ def _collect_actionable_warnings(
     actionable: List[str] = []
     suppressed: List[str] = []
     causes: List[Tuple[str, str, Optional[dict]]] = []
+    unresolved_steps: List[dict] = []
     suppressed_indices: set = set()
 
     for i, step in enumerate(chain):
@@ -447,8 +458,9 @@ def _collect_actionable_warnings(
                 continue
 
         actionable.append(reason)
+        unresolved_steps.append(step)
 
-    return actionable, suppressed, causes
+    return actionable, suppressed, causes, unresolved_steps
 
 
 def _unrecovered_condition_warnings(chain: List[dict], rules: dict) -> List[str]:
@@ -520,8 +532,8 @@ def _classify_entity(
     rules = _severity_rules(cfg7)
     chain = data.get("chain", [])
     suppress_recovered_hard = cfg7.get("suppress_recovered_hard_failures", False)
-    warning_reasons, suppressed, causes = _collect_actionable_warnings(
-        chain, rules, suppress_recovered_hard
+    warning_reasons, suppressed, causes, unresolved_steps = (
+        _collect_actionable_warnings(chain, rules, suppress_recovered_hard)
     )
     resolution: Dict[str, Any] = {
         "filtered": [],
@@ -536,9 +548,22 @@ def _classify_entity(
         else:
             resolution["filtered"].append(reason)
 
+    def _can_clear() -> bool:
+        # Entity-level downgrade: the chain must end on a happy step
+        # that post-dates *every* warning still actionable. Without the
+        # interval check a Started at 10:00 cleared a BackOff whose
+        # aggregated interval ran to 11:00.
+        if not _has_happy_ending(chain, rules):
+            return False
+        ending = chain[-1] if chain else None
+        if ending is None:
+            return False
+        return all(
+            _recovery_follows_failure(warning, ending)
+            for warning in unresolved_steps
+        )
+
     def _happy_ending_clears() -> None:
-        # Entity-level downgrade: the chain's final step is the verified
-        # recovery for every remaining actionable warning.
         resolution["recovered"].extend(warning_reasons)
         resolution["recovery_step"] = chain[-1] if chain else None
 
@@ -547,12 +572,12 @@ def _classify_entity(
 
     if any(_reason_in(r, rules["hard_failure"]) for r in warning_reasons):
         suppress_recovered = cfg7.get("suppress_recovered_hard_failures", False)
-        if suppress_recovered and _has_happy_ending(chain, rules):
+        if suppress_recovered and _can_clear():
             _happy_ending_clears()
             return "normal", [], suppressed + warning_reasons, resolution
         return "requires_attention", warning_reasons, suppressed, resolution
 
-    if _has_happy_ending(chain, rules):
+    if _can_clear():
         _happy_ending_clears()
         return "normal", [], suppressed + warning_reasons, resolution
 
@@ -713,7 +738,13 @@ def _owner_group_for_pod(
         return None
     ns = namespace_from_entity_key(ek, ns_map)
     parsed = parse_entity_key(ek)
-    pod_entry = resolve_pod(ownership, ns, pod_name, parsed.uid if parsed else "")
+    pod_entry = resolve_pod(
+        ownership,
+        ns,
+        pod_name,
+        parsed.uid if parsed else "",
+        parsed.cluster_id if parsed else "",
+    )
     if not isinstance(pod_entry, dict):
         return None
     confidence = pod_entry.get("ownership_confidence")
@@ -839,7 +870,13 @@ def _apply_sibling_suppression(
         # Group-level check: the owner workload must have achieved its
         # desired replica availability, otherwise every failure in the
         # group is retained (the workload is still short of replicas).
-        workload = lookup_workload(ownership, owner_kind, _ns, owner_name)
+        # The snapshot must also be the owner's *own* workload: a
+        # recreated Deployment reuses namespace/kind/name with a new
+        # UID, and its healthy status must never clear the previous
+        # Deployment's failure. No UID to compare -> unverifiable.
+        workload = verified_workload(
+            ownership, owner_kind, _ns, owner_name, _owner_uid
+        )
         availability = workload_fully_available(workload)
         if availability is not True:
             continue
@@ -1009,7 +1046,14 @@ def _workload_group_cards(
             if not pod:
                 continue
             ns = namespace_from_entity_key(ek, ns_map)
-            entry = resolve_pod(ownership, ns, pod, parsed.uid if parsed else "")
+            cluster_id = parsed.cluster_id if parsed else ""
+            entry = resolve_pod(
+                ownership,
+                ns,
+                pod,
+                parsed.uid if parsed else "",
+                cluster_id,
+            )
             confidence = (entry or {}).get("ownership_confidence")
             owner = None
             if isinstance(entry, dict) and confidence in (
@@ -1018,7 +1062,10 @@ def _workload_group_cards(
             ):
                 owner = entry.get("owner") or None
             if owner:
-                gkey = owner_group_key(owner)
+                # Group by the owner's own identity: namespace/kind/name
+                # is a display label two same-named owners share, so the
+                # UID (and cluster) decide membership.
+                gkey = (cluster_id,) + owner_group_key(owner)
                 label = (
                     f"{owner.get('namespace') or ns}/{owner.get('kind')}/"
                     f"{owner.get('name')}"
@@ -1029,11 +1076,11 @@ def _workload_group_cards(
                 # two unowned pods sharing a namespace and name are
                 # separate objects (different UIDs) and must never share
                 # one card on the name alone.
-                gkey = ("", "Pod", "", ek)
+                gkey = (cluster_id, "", "Pod", "", ek)
                 label = f"{ns or 'unknown'}/Pod/{pod}"
-            # Machine identity for the exported group_key (unique per
-            # card); the short label stays available for display.
-            card_key = label if owner else ek
+            # Exported identity, unique per card and shared with step 3
+            # grouping; the short label stays available for display.
+            card_key = group_identity(cluster_id, owner, ek, ns)
             card = groups.setdefault(
                 gkey,
                 {
@@ -1065,11 +1112,15 @@ def _workload_group_cards(
         owner = card.get("owner") or {}
         workload = None
         if owner:
-            workload = lookup_workload(
+            # Same verified lookup as suppression: a workload recreated
+            # under this name is a different object, so its health is
+            # not this owner's availability.
+            workload = verified_workload(
                 ownership,
                 owner.get("kind", ""),
                 owner.get("namespace", ""),
                 owner.get("name", ""),
+                owner.get("uid", ""),
             )
         card["workload_available"] = workload_fully_available(workload)
         cards.append(card)

@@ -278,6 +278,19 @@ def _resolve_direct_ownership(pods: dict, workloads: dict) -> None:
             if rs:
                 deployment = rs.get("owner")
                 if deployment and deployment.get("kind") == "Deployment":
+                    # Validate the parent link: the Deployment the
+                    # ReplicaSet points at must be the one in the
+                    # snapshot. A recreated Deployment reuses the name
+                    # with a new UID, and its healthy status must never
+                    # clear a failure belonging to the previous one.
+                    parent = workloads.get(("Deployment", ns, deployment["name"]))
+                    if (
+                        parent
+                        and deployment.get("uid")
+                        and parent["uid"]
+                        and parent["uid"] != deployment["uid"]
+                    ):
+                        continue
                     pod["owner"] = deployment
                     pod["ownership_confidence"] = OWNERSHIP_DIRECT
                     pod["ownership_evidence"] = (
@@ -358,6 +371,39 @@ def _creation_event_candidates(
             }
         )
     return candidates
+
+
+def _pod_lifecycles(
+    events: List[dict], namespace: str, pod_name: str
+) -> List[dict]:
+    """Distinct Pod lifecycles for one (namespace, name), by Pod UID.
+
+    A name can be reused: ``p1`` at 10:00 and ``p1`` at 15:00 are two
+    objects. Grouping the name's own events by ``involvedObject.uid``
+    recovers those lifecycles so creation evidence is only applied to
+    the one it actually covers. Events without a UID are collected
+    under the empty key and represent "lifecycle unknown".
+    """
+    by_uid: Dict[str, Optional[datetime]] = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        io = event.get("involvedObject") or {}
+        if not isinstance(io, dict) or str(io.get("kind") or "") != POD_KIND:
+            continue
+        if str(io.get("name") or "") != pod_name:
+            continue
+        ev_ns = str(io.get("namespace") or "") or str(event.get("namespace") or "")
+        if namespace and ev_ns and ev_ns != namespace:
+            continue
+        uid = str(io.get("uid") or "")
+        ts = _ts(event.get("firstTimestamp") or event.get("lastTimestamp"))
+        current = by_uid.get(uid, "missing")
+        if current == "missing":
+            by_uid[uid] = ts
+        elif ts is not None and (current is None or ts < current):
+            by_uid[uid] = ts
+    return [{"uid": uid, "first_seen": ts} for uid, ts in by_uid.items()]
 
 
 def _pod_first_event_ts(
@@ -451,6 +497,42 @@ def _resolve_event_fallback(
         ]
         if not valid:
             continue
+
+        # One creation event covers one Pod object. A reused name can
+        # hold several lifecycles (p1 at 10:00 and p1 at 15:00 are two
+        # pods); the creation evidence must only be applied when exactly
+        # one UID-bearing lifecycle sits inside the tolerance window of
+        # it. Otherwise the later pod would inherit the earlier pod's
+        # owner through a shared, UID-less index entry.
+        created_at = min(m["timestamp"] for m in valid)
+        lifecycles = _pod_lifecycles(events, namespace, pod_name)
+        identified = [
+            life
+            for life in lifecycles
+            if life["uid"] and life["first_seen"] is not None
+        ]
+        nearby = [
+            life
+            for life in identified
+            if abs((life["first_seen"] - created_at).total_seconds())
+            <= _FALLBACK_TIMESTAMP_TOLERANCE_SECONDS
+        ]
+        if identified:
+            if len(nearby) != 1:
+                entry["ownership_evidence"] = (
+                    "ambiguous Pod lifecycles for the creation event: "
+                    f"{len(nearby)} within "
+                    f"{_FALLBACK_TIMESTAMP_TOLERANCE_SECONDS}s"
+                )
+                continue
+            covered_uid = nearby[0]["uid"]
+            if entry["uid"] and entry["uid"] != covered_uid:
+                continue
+        elif len(lifecycles) > 1:
+            # Several UID-less lifecycles: nothing distinguishes them.
+            continue
+        else:
+            covered_uid = entry["uid"]
         identities = {
             (m["owner_kind"], m["owner_name"], m["owner_uid"]) for m in valid
         }
@@ -471,6 +553,17 @@ def _resolve_event_fallback(
                 continue
             deployment = rs.get("owner") if rs else None
             if deployment and deployment.get("kind") == "Deployment":
+                # Same parent-link validation as the direct path: a
+                # recreated Deployment (same name, new UID) is a
+                # different workload.
+                parent = workloads.get(("Deployment", namespace, deployment["name"]))
+                if (
+                    parent
+                    and deployment.get("uid")
+                    and parent["uid"]
+                    and parent["uid"] != deployment["uid"]
+                ):
+                    continue
                 owner = dict(deployment)
                 evidence = (
                     f"SuccessfulCreate by ReplicaSet {owner_name} "
@@ -513,6 +606,10 @@ def _resolve_event_fallback(
         entry["owner"] = owner
         entry["ownership_confidence"] = OWNERSHIP_EVENT_FALLBACK
         entry["ownership_evidence"] = evidence
+        # Record which Pod object the creation evidence covers, so a
+        # later lifecycle reusing the name cannot resolve through it.
+        if covered_uid and not entry["uid"]:
+            entry["uid"] = covered_uid
         resolved += 1
     return resolved
 
@@ -534,7 +631,9 @@ def build_ownership_index(
     Returns:
         The index dict described in the module docstring.
     """
-    _ = cfg
+    # cfg supplies pipeline.cluster_id, recorded on the index so an
+    # entity key from another cluster never resolves against these
+    # snapshots (the pod map is keyed by namespace and name only).
     events = list(events or [])
     pods: Dict[Tuple[str, str], dict] = {}
     workloads: Dict[Tuple[str, str, str], dict] = {}
@@ -584,8 +683,33 @@ def build_ownership_index(
     return {
         "pods": dict(pods),
         "workloads": workloads,
+        "cluster_id": str((cfg or {}).get("pipeline", {}).get("cluster_id", "") or ""),
         "report": report,
     }
+
+
+def index_cluster_id(index: Optional[dict]) -> str:
+    """Cluster the snapshots in *index* belong to ("" when unknown)."""
+    if not isinstance(index, dict):
+        return ""
+    return str(index.get("cluster_id") or "")
+
+
+def _cluster_matches(index: Optional[dict], cluster_id: str) -> bool:
+    """True when *cluster_id* may be served by this index.
+
+    The snapshots in one index come from one archive, i.e. one cluster.
+    An entity key carrying a different ``{cluster_id}|`` prefix refers
+    to another cluster, and its pods must not resolve here: the index
+    is keyed by (namespace, name) only, so without this guard
+    ``east|demo/Pod/old`` and ``west|demo/Pod/old`` share one entry.
+    An index without a recorded cluster (single-cluster runs, hand-built
+    fixtures) serves every key, which keeps existing callers working.
+    """
+    own = index_cluster_id(index)
+    if not own or not cluster_id:
+        return True
+    return own == cluster_id
 
 
 def resolve_pod(
@@ -593,6 +717,7 @@ def resolve_pod(
     namespace: str,
     pod_name: str,
     uid: str = "",
+    cluster_id: str = "",
 ) -> Optional[dict]:
     """Look up one pod entry; unique match required when namespace is empty.
 
@@ -602,8 +727,13 @@ def resolve_pod(
     owner, readiness or termination evidence, so None is returned. An
     empty *uid* (``#novuid`` keys) or an entry without a UID keeps the
     previous fallback behaviour.
+
+    *cluster_id* is the entity key's cluster prefix. A key from another
+    cluster never resolves against these snapshots.
     """
     if not isinstance(index, dict) or not pod_name:
+        return None
+    if not _cluster_matches(index, cluster_id):
         return None
     pods = index.get("pods") or {}
     if namespace:
@@ -624,6 +754,27 @@ def lookup_workload(
     if not isinstance(index, dict):
         return None
     return (index.get("workloads") or {}).get((kind, namespace, name))
+
+
+def verified_workload(
+    index: Optional[dict],
+    kind: str,
+    namespace: str,
+    name: str,
+    owner_uid: str,
+) -> Optional[dict]:
+    """Return the snapshot only when it is the owner's own workload.
+
+    ``lookup_workload`` keys on (kind, namespace, name) alone, so a
+    workload recreated under the same name answers for its predecessor.
+    Suppression and the availability shown on a group card must never
+    rely on that: without a UID to compare, or on disagreement, the
+    caller gets None and treats availability as unverifiable.
+    """
+    item = lookup_workload(index, kind, namespace, name)
+    if not item or not owner_uid or item.get("uid") != owner_uid:
+        return None
+    return item
 
 
 def workload_fully_available(workload: Optional[dict]) -> Optional[bool]:
