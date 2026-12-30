@@ -88,7 +88,10 @@ def _failed_scheduling_entity(ts="2026-01-01T10:00:00"):
 def test_sibling_suppression_with_namespace_pod_keys():
     """Verified rollout noise is downgraded with resolution evidence."""
     owner = {
-        "kind": "Deployment", "name": "web", "uid": "uid-web", "namespace": "demo",
+        "kind": "Deployment",
+        "name": "web",
+        "uid": "uid-web",
+        "namespace": "demo",
     }
     old_ek = f"demo/Pod/{_deployment_pod_name('web', '7666b9ddd7', 'abcde')}#uid=old"
     new_ek = f"demo/Pod/{_deployment_pod_name('web', '7666b9ddd7', 'vwxyz')}#uid=new"
@@ -107,8 +110,12 @@ def test_sibling_suppression_with_namespace_pod_keys():
     ownership = _ownership(
         {
             ("demo", "web-7666b9ddd7-abcde"): _pod_entry(
-                "web-7666b9ddd7-abcde", "demo", owner,
-                ready=False, phase="Succeeded", uid="old",
+                "web-7666b9ddd7-abcde",
+                "demo",
+                owner,
+                ready=False,
+                phase="Succeeded",
+                uid="old",
             ),
             ("demo", "web-7666b9ddd7-vwxyz"): _pod_entry(
                 "web-7666b9ddd7-vwxyz", "demo", owner, ready=True, uid="new"
@@ -141,7 +148,10 @@ def test_unavailable_deployment_retains_failure():
     failure must stay in requires_attention.
     """
     owner = {
-        "kind": "Deployment", "name": "web", "uid": "uid-web", "namespace": "demo",
+        "kind": "Deployment",
+        "name": "web",
+        "uid": "uid-web",
+        "namespace": "demo",
     }
     a_ek = f"demo/Pod/{_deployment_pod_name('web', '7666b9ddd7', 'aaaaa')}#uid=a"
     b_ek = f"demo/Pod/{_deployment_pod_name('web', '7666b9ddd7', 'bbbbb')}#uid=b"
@@ -163,8 +173,12 @@ def test_unavailable_deployment_retains_failure():
     ownership = _ownership(
         {
             ("demo", "web-7666b9ddd7-aaaaa"): _pod_entry(
-                "web-7666b9ddd7-aaaaa", "demo", owner,
-                ready=False, phase="Pending", uid="a",
+                "web-7666b9ddd7-aaaaa",
+                "demo",
+                owner,
+                ready=False,
+                phase="Pending",
+                uid="a",
             ),
             ("demo", "web-7666b9ddd7-bbbbb"): _pod_entry(
                 "web-7666b9ddd7-bbbbb", "demo", owner, ready=True, uid="b"
@@ -185,7 +199,10 @@ def test_unavailable_deployment_retains_failure():
 def test_not_ready_sibling_retains_failure():
     """A bare Started event does not verify sustained readiness."""
     owner = {
-        "kind": "Deployment", "name": "web", "uid": "uid-web", "namespace": "demo",
+        "kind": "Deployment",
+        "name": "web",
+        "uid": "uid-web",
+        "namespace": "demo",
     }
     a_ek = f"demo/Pod/{_deployment_pod_name('web', '7666b9ddd7', 'aaaaa')}#uid=a"
     b_ek = f"demo/Pod/{_deployment_pod_name('web', '7666b9ddd7', 'bbbbb')}#uid=b"
@@ -202,8 +219,12 @@ def test_not_ready_sibling_retains_failure():
     ownership = _ownership(
         {
             ("demo", "web-7666b9ddd7-aaaaa"): _pod_entry(
-                "web-7666b9ddd7-aaaaa", "demo", owner,
-                ready=False, phase="Succeeded", uid="a",
+                "web-7666b9ddd7-aaaaa",
+                "demo",
+                owner,
+                ready=False,
+                phase="Succeeded",
+                uid="a",
             ),
             # Started, but the snapshot does not report Ready=True.
             ("demo", "web-7666b9ddd7-bbbbb"): _pod_entry(
@@ -248,10 +269,16 @@ def test_unverified_ownership_retains_failure():
 def test_same_name_prefix_different_owners_never_suppress():
     """CronJob-style pods with similar names have distinct owners."""
     owner_a = {
-        "kind": "Job", "name": "collect-29533800", "uid": "job-1", "namespace": "demo",
+        "kind": "Job",
+        "name": "collect-29533800",
+        "uid": "job-1",
+        "namespace": "demo",
     }
     owner_b = {
-        "kind": "Job", "name": "collect-29533815", "uid": "job-2", "namespace": "demo",
+        "kind": "Job",
+        "name": "collect-29533815",
+        "uid": "job-2",
+        "namespace": "demo",
     }
     a_ek = "demo/Pod/collect-29533800-d6lkg#uid=a"
     b_ek = "demo/Pod/collect-29533815-xn9qv#uid=b"
@@ -268,8 +295,12 @@ def test_same_name_prefix_different_owners_never_suppress():
     ownership = _ownership(
         {
             ("demo", "collect-29533800-d6lkg"): _pod_entry(
-                "collect-29533800-d6lkg", "demo", owner_a,
-                ready=False, phase="Succeeded", uid="a",
+                "collect-29533800-d6lkg",
+                "demo",
+                owner_a,
+                ready=False,
+                phase="Succeeded",
+                uid="a",
             ),
             ("demo", "collect-29533815-xn9qv"): _pod_entry(
                 "collect-29533815-xn9qv", "demo", owner_b, ready=True, uid="b"
@@ -277,15 +308,25 @@ def test_same_name_prefix_different_owners_never_suppress():
         },
         {
             ("Job", "demo", "collect-29533800"): {
-                "kind": "Job", "namespace": "demo", "name": "collect-29533800",
-                "uid": "job-1", "owner": None, "spec_replicas": None,
-                "succeeded": 1, "failed": 0,
+                "kind": "Job",
+                "namespace": "demo",
+                "name": "collect-29533800",
+                "uid": "job-1",
+                "owner": None,
+                "spec_replicas": None,
+                "succeeded": 1,
+                "failed": 0,
                 "completion_time": "2026-01-01T10:00:00Z",
             },
             ("Job", "demo", "collect-29533815"): {
-                "kind": "Job", "namespace": "demo", "name": "collect-29533815",
-                "uid": "job-2", "owner": None, "spec_replicas": None,
-                "succeeded": 1, "failed": 0,
+                "kind": "Job",
+                "namespace": "demo",
+                "name": "collect-29533815",
+                "uid": "job-2",
+                "owner": None,
+                "spec_replicas": None,
+                "succeeded": 1,
+                "failed": 0,
                 "completion_time": "2026-01-01T10:00:00Z",
             },
         },
@@ -296,13 +337,14 @@ def test_same_name_prefix_different_owners_never_suppress():
     assert a_ek in buckets["requires_attention"]
 
 
-
 def test_workload_group_cards_group_by_verified_owner():
     """Three failing revisions of one workload form one card."""
     from intelliaide.coe.step7_combine.combine_outputs import categorise_chains
 
     owner = {
-        "kind": "Deployment", "name": "demo-db-0", "uid": "dep-uid-1",
+        "kind": "Deployment",
+        "name": "demo-db-0",
+        "uid": "dep-uid-1",
         "namespace": "demo-storage",
     }
     eks = [
@@ -331,9 +373,7 @@ def test_workload_group_cards_group_by_verified_owner():
     cfg = load_default_coe_config()
     cfg["step7_combine"]["include_normal"] = True
     cfg["_ownership_index"] = ownership
-    chains = {
-        ek: _failed_scheduling_entity() for ek in eks
-    }
+    chains = {ek: _failed_scheduling_entity() for ek in eks}
     result = categorise_chains(chains, cfg)
 
     cards = result["workload_groups"]
@@ -344,8 +384,7 @@ def test_workload_group_cards_group_by_verified_owner():
     # it can never equal an entity key (R05), and UID-bearing (N05).
     # The display label keeps the short namespace/kind/name form.
     assert (
-        card["group_key"]
-        == "workload:demo-storage/Deployment/demo-db-0#uid=dep-uid-1"
+        card["group_key"] == "workload:demo-storage/Deployment/demo-db-0#uid=dep-uid-1"
     )
     assert card["label"] == "demo-storage/Deployment/demo-db-0"
     assert card["ownership_confidence"] == "direct"

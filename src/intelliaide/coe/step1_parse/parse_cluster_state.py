@@ -404,13 +404,9 @@ def _normalise_cluster_version(doc: dict, ident: dict, emit) -> None:
                 ),
                 timestamp=timestamp,
                 confidence=(
-                    CONFIDENCE_EXPLICIT
-                    if transition
-                    else CONFIDENCE_APPROXIMATE
+                    CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
                 ),
-                onset=(
-                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
-                ),
+                onset=(ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN),
             )
         elif ctype == "Failing" and cstatus == "False" and transition:
             emit(
@@ -437,9 +433,7 @@ def _normalise_cluster_version(doc: dict, ident: dict, emit) -> None:
                 confidence=(
                     CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
                 ),
-                onset=(
-                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
-                ),
+                onset=(ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN),
             )
 
 
@@ -482,9 +476,7 @@ def _normalise_cluster_operator(doc: dict, ident: dict, emit) -> None:
                 confidence=(
                     CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
                 ),
-                onset=(
-                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
-                ),
+                onset=(ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN),
             )
         elif ctype == "Degraded" and cstatus == "False" and transition:
             emit(
@@ -507,9 +499,7 @@ def _normalise_cluster_operator(doc: dict, ident: dict, emit) -> None:
                 confidence=(
                     CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
                 ),
-                onset=(
-                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
-                ),
+                onset=(ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN),
             )
         elif ctype == "Available" and cstatus == "True" and transition:
             emit(
@@ -551,7 +541,6 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
     rollout_transition = ""
     for condition in conditions:
         ctype, cstatus, transition, message, _creason = _condition_fields(condition)
-
 
         if ctype in ("Updated", "Updating") and cstatus == "True" and transition:
             if transition > rollout_transition:
@@ -601,9 +590,7 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
                 confidence=(
                     CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
                 ),
-                onset=(
-                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
-                ),
+                onset=(ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN),
             )
         elif ctype == "Degraded" and cstatus != "True":
             degraded_transition = transition
@@ -637,9 +624,7 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
     # reason for MachineConfigPoolDegraded.
     if not degraded_active:
         timestamp = degraded_transition or rollout_transition
-        onset = (
-            ONSET_CONDITION_TRANSITION if degraded_transition else ONSET_UNKNOWN
-        )
+        onset = ONSET_CONDITION_TRANSITION if degraded_transition else ONSET_UNKNOWN
         if not timestamp:
             timestamp = _rfc3339(ident.get("creationTimestamp"))
         if timestamp:
@@ -652,7 +637,9 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
                 ),
                 timestamp=timestamp,
                 confidence=(
-                    CONFIDENCE_EXPLICIT if degraded_transition else CONFIDENCE_APPROXIMATE
+                    CONFIDENCE_EXPLICIT
+                    if degraded_transition
+                    else CONFIDENCE_APPROXIMATE
                 ),
                 onset=onset,
             )

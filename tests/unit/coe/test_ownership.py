@@ -55,16 +55,25 @@ def _pod_status(ready="True", phase="Running"):
 def test_direct_ownership_resolves_replicaset_to_deployment():
     docs = [
         _doc(
-            "Pod", "web-abcde", "pod-uid-1", ns="demo",
+            "Pod",
+            "web-abcde",
+            "pod-uid-1",
+            ns="demo",
             status=_pod_status(),
             owner_refs=[_ref("ReplicaSet", "web-7666b9ddd7", "rs-uid-1")],
         ),
         _doc(
-            "ReplicaSet", "web-7666b9ddd7", "rs-uid-1", ns="demo",
+            "ReplicaSet",
+            "web-7666b9ddd7",
+            "rs-uid-1",
+            ns="demo",
             owner_refs=[_ref("Deployment", "web", "dep-uid-1")],
         ),
         _doc(
-            "Deployment", "web", "dep-uid-1", ns="demo",
+            "Deployment",
+            "web",
+            "dep-uid-1",
+            ns="demo",
             spec={"replicas": 3},
             status={"replicas": 3, "availableReplicas": 3, "readyReplicas": 3},
         ),
@@ -85,7 +94,10 @@ def test_direct_ownership_rejects_uid_mismatch():
     """A name match with a disagreeing UID is not ownership."""
     docs = [
         _doc(
-            "Pod", "web-abcde", "pod-uid-1", ns="demo",
+            "Pod",
+            "web-abcde",
+            "pod-uid-1",
+            ns="demo",
             status=_pod_status(),
             owner_refs=[_ref("ReplicaSet", "web-7666b9ddd7", "OTHER-rs-uid")],
         ),
@@ -100,21 +112,33 @@ def test_direct_ownership_rejects_uid_mismatch():
 def test_daemonset_and_statefulset_owners_resolve_directly():
     docs = [
         _doc(
-            "Pod", "agent-xyz", "pod-uid-2", ns="kube-system",
+            "Pod",
+            "agent-xyz",
+            "pod-uid-2",
+            ns="kube-system",
             status=_pod_status(),
             owner_refs=[_ref("DaemonSet", "agent", "ds-uid-1")],
         ),
         _doc(
-            "Pod", "db-0", "pod-uid-3", ns="demo-storage",
+            "Pod",
+            "db-0",
+            "pod-uid-3",
+            ns="demo-storage",
             status=_pod_status(ready="False"),
             owner_refs=[_ref("StatefulSet", "db", "sts-uid-1")],
         ),
         _doc(
-            "DaemonSet", "agent", "ds-uid-1", ns="kube-system",
+            "DaemonSet",
+            "agent",
+            "ds-uid-1",
+            ns="kube-system",
             status={"desiredNumberScheduled": 3, "numberReady": 3},
         ),
         _doc(
-            "StatefulSet", "db", "sts-uid-1", ns="demo-storage",
+            "StatefulSet",
+            "db",
+            "sts-uid-1",
+            ns="demo-storage",
             spec={"replicas": 3},
             status={"readyReplicas": 2},
         ),
@@ -137,35 +161,48 @@ def test_workload_availability_requires_both_counts():
     """Missing spec or status counts mean unverifiable, never available."""
     assert workload_fully_available(None) is None
     assert workload_fully_available({"kind": "Deployment", "spec_replicas": 3}) is None
-    assert workload_fully_available(
-        {"kind": "Deployment", "spec_replicas": 3, "available_replicas": 3}
-    ) is True
-    assert workload_fully_available(
-        {"kind": "Deployment", "spec_replicas": 3, "available_replicas": 2}
-    ) is False
+    assert (
+        workload_fully_available(
+            {"kind": "Deployment", "spec_replicas": 3, "available_replicas": 3}
+        )
+        is True
+    )
+    assert (
+        workload_fully_available(
+            {"kind": "Deployment", "spec_replicas": 3, "available_replicas": 2}
+        )
+        is False
+    )
     # Job availability needs completion evidence (F04 / G05): a Failed
     # condition is terminal, a Complete condition proves success, and a
     # success count below spec.completions is an incomplete Job. A
     # work-queue Job without completions stays unverified (None).
-    assert workload_fully_available(
-        {
-            "kind": "Job",
-            "succeeded": 0,
-            "failed": 1,
-            "conditions": [{"type": "Failed", "status": "True"}],
-        }
-    ) is False
-    assert workload_fully_available(
-        {
-            "kind": "Job",
-            "succeeded": 3,
-            "completions": 3,
-            "conditions": [{"type": "Complete", "status": "True"}],
-        }
-    ) is True
-    assert workload_fully_available(
-        {"kind": "Job", "succeeded": 1, "completions": 3}
-    ) is False
+    assert (
+        workload_fully_available(
+            {
+                "kind": "Job",
+                "succeeded": 0,
+                "failed": 1,
+                "conditions": [{"type": "Failed", "status": "True"}],
+            }
+        )
+        is False
+    )
+    assert (
+        workload_fully_available(
+            {
+                "kind": "Job",
+                "succeeded": 3,
+                "completions": 3,
+                "conditions": [{"type": "Complete", "status": "True"}],
+            }
+        )
+        is True
+    )
+    assert (
+        workload_fully_available({"kind": "Job", "succeeded": 1, "completions": 3})
+        is False
+    )
     assert workload_fully_available({"kind": "Job", "succeeded": 1}) is None
 
 
@@ -173,7 +210,10 @@ def test_event_fallback_resolves_missing_pod_yaml():
     """SuccessfulCreate + replicasets.yaml resolve the Deployment UID."""
     docs = [
         _doc(
-            "ReplicaSet", "web-7666b9ddd7", "rs-uid-1", ns="demo",
+            "ReplicaSet",
+            "web-7666b9ddd7",
+            "rs-uid-1",
+            ns="demo",
             owner_refs=[_ref("Deployment", "web", "dep-uid-1")],
         ),
     ]
@@ -218,7 +258,10 @@ def test_event_fallback_resolves_missing_pod_yaml():
 def test_event_fallback_rejects_inconsistent_timestamps():
     docs = [
         _doc(
-            "ReplicaSet", "web-7666b9ddd7", "rs-uid-1", ns="demo",
+            "ReplicaSet",
+            "web-7666b9ddd7",
+            "rs-uid-1",
+            ns="demo",
             owner_refs=[_ref("Deployment", "web", "dep-uid-1")],
         ),
     ]
@@ -333,7 +376,10 @@ def test_cross_collection_events_do_not_resolve_ownership():
     """Events from another archive must not claim ownership."""
     docs = [
         _doc(
-            "ReplicaSet", "web-7666b9ddd7", "rs-uid-1", ns="demo",
+            "ReplicaSet",
+            "web-7666b9ddd7",
+            "rs-uid-1",
+            ns="demo",
             owner_refs=[_ref("Deployment", "web", "dep-uid-1")],
         ),
     ]

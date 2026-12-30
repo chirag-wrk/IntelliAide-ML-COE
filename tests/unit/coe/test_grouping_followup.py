@@ -23,7 +23,6 @@ from intelliaide.coe.step3_entity.ownership import (
     lookup_workload,
     resolve_pod,
     verified_workload,
-    workload_fully_available,
 )
 from intelliaide.coe.step3_entity.workload_groups import group_identity
 from intelliaide.coe.step7_combine.combine_outputs import (
@@ -39,8 +38,13 @@ CFG7 = {
 
 
 def _ref(kind, name, uid):
-    return {"apiVersion": "v1", "kind": kind, "name": name, "uid": uid,
-            "controller": True}
+    return {
+        "apiVersion": "v1",
+        "kind": kind,
+        "name": name,
+        "uid": uid,
+        "controller": True,
+    }
 
 
 def _doc(kind, name, uid, ns, spec=None, status=None, owner_refs=None):
@@ -51,8 +55,12 @@ def _doc(kind, name, uid, ns, spec=None, status=None, owner_refs=None):
         metadata["ownerReferences"] = owner_refs
     return {
         "resource_kind": kind,
-        "doc": {"kind": kind, "metadata": metadata,
-                "spec": spec or {}, "status": status or {}},
+        "doc": {
+            "kind": kind,
+            "metadata": metadata,
+            "spec": spec or {},
+            "status": status or {},
+        },
         "_collection_id": "mg-1",
     }
 
@@ -86,23 +94,39 @@ def _failed(reason="FailedScheduling", ts="2026-01-01T10:00:00"):
     return {
         "severity": "requires_attention",
         "warning_reasons": [reason],
-        "chain": [{"reason": reason, "event_type": "Warning",
-                   "first_seen": ts, "last_seen": ts}],
+        "chain": [
+            {
+                "reason": reason,
+                "event_type": "Warning",
+                "first_seen": ts,
+                "last_seen": ts,
+            }
+        ],
     }
 
 
 def _started(ts="2026-01-01T10:05:00"):
     return {
         "severity": "normal",
-        "chain": [{"reason": "Started", "event_type": "Normal",
-                   "first_seen": ts, "last_seen": ts}],
+        "chain": [
+            {
+                "reason": "Started",
+                "event_type": "Normal",
+                "first_seen": ts,
+                "last_seen": ts,
+            }
+        ],
     }
 
 
 def _stamped(reason, event_type, first, last=None):
-    return {"reason": reason, "event_type": event_type,
-            "cluster_key": f"ent|{reason}|{event_type}|tmpl",
-            "first_seen": first, "last_seen": last or first}
+    return {
+        "reason": reason,
+        "event_type": event_type,
+        "cluster_key": f"ent|{reason}|{event_type}|tmpl",
+        "first_seen": first,
+        "last_seen": last or first,
+    }
 
 
 def _rollout_docs(dep_snapshot_uid):
@@ -113,16 +137,39 @@ def _rollout_docs(dep_snapshot_uid):
     what a recreated Deployment looks like in an archive.
     """
     return [
-        _doc("Deployment", "web", dep_snapshot_uid, "demo",
-             spec={"replicas": 1},
-             status={"replicas": 1, "availableReplicas": 1, "readyReplicas": 1}),
-        _doc("ReplicaSet", "web-rs", "rs-uid", "demo",
-             owner_refs=[_ref("Deployment", "web", "dep-uid")],
-             spec={"replicas": 1}, status={"replicas": 1, "readyReplicas": 1}),
-        _pod("old", "old", "demo", ready=False, phase="Failed", deleted=True,
-             refs=[_ref("ReplicaSet", "web-rs", "rs-uid")]),
-        _pod("new", "new", "demo", ready=True,
-             refs=[_ref("ReplicaSet", "web-rs", "rs-uid")]),
+        _doc(
+            "Deployment",
+            "web",
+            dep_snapshot_uid,
+            "demo",
+            spec={"replicas": 1},
+            status={"replicas": 1, "availableReplicas": 1, "readyReplicas": 1},
+        ),
+        _doc(
+            "ReplicaSet",
+            "web-rs",
+            "rs-uid",
+            "demo",
+            owner_refs=[_ref("Deployment", "web", "dep-uid")],
+            spec={"replicas": 1},
+            status={"replicas": 1, "readyReplicas": 1},
+        ),
+        _pod(
+            "old",
+            "old",
+            "demo",
+            ready=False,
+            phase="Failed",
+            deleted=True,
+            refs=[_ref("ReplicaSet", "web-rs", "rs-uid")],
+        ),
+        _pod(
+            "new",
+            "new",
+            "demo",
+            ready=True,
+            refs=[_ref("ReplicaSet", "web-rs", "rs-uid")],
+        ),
     ]
 
 
@@ -185,23 +232,49 @@ def test_n01_verified_workload_requires_a_uid():
 def test_n01_event_fallback_path_also_validates_the_parent():
     """The SuccessfulCreate route must apply the same parent check."""
     docs = [
-        _doc("Deployment", "web", "recreated", "demo",
-             spec={"replicas": 1},
-             status={"replicas": 1, "availableReplicas": 1, "readyReplicas": 1}),
-        _doc("ReplicaSet", "web-rs", "rs-uid", "demo",
-             owner_refs=[_ref("Deployment", "web", "dep-uid")]),
+        _doc(
+            "Deployment",
+            "web",
+            "recreated",
+            "demo",
+            spec={"replicas": 1},
+            status={"replicas": 1, "availableReplicas": 1, "readyReplicas": 1},
+        ),
+        _doc(
+            "ReplicaSet",
+            "web-rs",
+            "rs-uid",
+            "demo",
+            owner_refs=[_ref("Deployment", "web", "dep-uid")],
+        ),
     ]
     events = [
-        {"reason": "SuccessfulCreate", "message": "Created pod: web-abcde",
-         "involvedObject": {"kind": "ReplicaSet", "name": "web-rs",
-                            "namespace": "demo", "uid": "rs-uid"},
-         "firstTimestamp": "2026-01-01T10:00:00Z",
-         "lastTimestamp": "2026-01-01T10:00:00Z", "_collection_id": "mg-1"},
-        {"reason": "FailedScheduling", "message": "no nodes",
-         "involvedObject": {"kind": "Pod", "name": "web-abcde",
-                            "namespace": "demo", "uid": "pod-1"},
-         "firstTimestamp": "2026-01-01T10:00:30Z",
-         "lastTimestamp": "2026-01-01T10:00:30Z", "_collection_id": "mg-1"},
+        {
+            "reason": "SuccessfulCreate",
+            "message": "Created pod: web-abcde",
+            "involvedObject": {
+                "kind": "ReplicaSet",
+                "name": "web-rs",
+                "namespace": "demo",
+                "uid": "rs-uid",
+            },
+            "firstTimestamp": "2026-01-01T10:00:00Z",
+            "lastTimestamp": "2026-01-01T10:00:00Z",
+            "_collection_id": "mg-1",
+        },
+        {
+            "reason": "FailedScheduling",
+            "message": "no nodes",
+            "involvedObject": {
+                "kind": "Pod",
+                "name": "web-abcde",
+                "namespace": "demo",
+                "uid": "pod-1",
+            },
+            "firstTimestamp": "2026-01-01T10:00:30Z",
+            "lastTimestamp": "2026-01-01T10:00:30Z",
+            "_collection_id": "mg-1",
+        },
     ]
     index = build_ownership_index(docs, events)
     entry = resolve_pod(index, "demo", "web-abcde")
@@ -216,8 +289,9 @@ def _backoff_then(started_ts):
     return {
         "demo/Pod/p#uid=1": {
             "chain": [
-                _stamped("BackOff", "Warning",
-                         "2026-01-01T09:00:00", "2026-01-01T11:00:00"),
+                _stamped(
+                    "BackOff", "Warning", "2026-01-01T09:00:00", "2026-01-01T11:00:00"
+                ),
                 _stamped("Started", "Normal", started_ts),
             ]
         }
@@ -268,8 +342,9 @@ def test_n02_entity_level_downgrade_honours_the_interval():
     chains = {
         "demo/Pod/p#uid=1": {
             "chain": [
-                _stamped("BackOff", "Warning",
-                         "2026-01-01T09:00:00", "2026-01-01T11:00:00"),
+                _stamped(
+                    "BackOff", "Warning", "2026-01-01T09:00:00", "2026-01-01T11:00:00"
+                ),
                 _stamped("Unhealthy", "Warning", "2026-01-01T10:30:00"),
                 _stamped("Pulled", "Normal", "2026-01-01T10:35:00"),
             ]
@@ -286,10 +361,16 @@ def test_n02_untimestamped_chain_keeps_positional_behaviour():
     chains = {
         "demo/Pod/p#uid=1": {
             "chain": [
-                {"reason": "BackOff", "event_type": "Warning",
-                 "cluster_key": "e|BackOff|Warning|t"},
-                {"reason": "Started", "event_type": "Normal",
-                 "cluster_key": "e|Started|Normal|t"},
+                {
+                    "reason": "BackOff",
+                    "event_type": "Warning",
+                    "cluster_key": "e|BackOff|Warning|t",
+                },
+                {
+                    "reason": "Started",
+                    "event_type": "Normal",
+                    "cluster_key": "e|Started|Normal|t",
+                },
             ]
         }
     }
@@ -302,28 +383,47 @@ def test_n02_untimestamped_chain_keeps_positional_behaviour():
 
 def _create_event(ts, owner_uid="job-uid"):
     return {
-        "reason": "SuccessfulCreate", "message": "Created pod: p1",
-        "involvedObject": {"kind": "Job", "name": "batch",
-                           "namespace": "demo", "uid": owner_uid},
-        "firstTimestamp": ts, "lastTimestamp": ts,
-        "_collection_id": "mg-1", "namespace": "demo",
+        "reason": "SuccessfulCreate",
+        "message": "Created pod: p1",
+        "involvedObject": {
+            "kind": "Job",
+            "name": "batch",
+            "namespace": "demo",
+            "uid": owner_uid,
+        },
+        "firstTimestamp": ts,
+        "lastTimestamp": ts,
+        "_collection_id": "mg-1",
+        "namespace": "demo",
     }
 
 
 def _pod_event(uid, ts):
     return {
-        "reason": "Started", "message": "x",
-        "involvedObject": {"kind": "Pod", "name": "p1",
-                           "namespace": "demo", "uid": uid},
-        "firstTimestamp": ts, "lastTimestamp": ts,
-        "_collection_id": "mg-1", "namespace": "demo",
+        "reason": "Started",
+        "message": "x",
+        "involvedObject": {
+            "kind": "Pod",
+            "name": "p1",
+            "namespace": "demo",
+            "uid": uid,
+        },
+        "firstTimestamp": ts,
+        "lastTimestamp": ts,
+        "_collection_id": "mg-1",
+        "namespace": "demo",
     }
 
 
 JOB_DOCS = [
-    _doc("Job", "batch", "job-uid", "demo", spec={"completions": 1},
-         status={"succeeded": 1,
-                 "conditions": [{"type": "Complete", "status": "True"}]}),
+    _doc(
+        "Job",
+        "batch",
+        "job-uid",
+        "demo",
+        spec={"completions": 1},
+        status={"succeeded": 1, "conditions": [{"type": "Complete", "status": "True"}]},
+    ),
 ]
 
 
@@ -370,12 +470,26 @@ def test_n03_two_lifecycles_inside_the_window_stay_unowned():
 
 def _uidless_cluster_docs():
     return [
-        _doc("Deployment", "web", "dep-uid", "demo", spec={"replicas": 1},
-             status={"replicas": 1, "availableReplicas": 1, "readyReplicas": 1}),
-        _pod("old", "", "demo", ready=False, phase="Failed", deleted=True,
-             refs=[_ref("Deployment", "web", "dep-uid")]),
-        _pod("new", "", "demo", ready=True,
-             refs=[_ref("Deployment", "web", "dep-uid")]),
+        _doc(
+            "Deployment",
+            "web",
+            "dep-uid",
+            "demo",
+            spec={"replicas": 1},
+            status={"replicas": 1, "availableReplicas": 1, "readyReplicas": 1},
+        ),
+        _pod(
+            "old",
+            "",
+            "demo",
+            ready=False,
+            phase="Failed",
+            deleted=True,
+            refs=[_ref("Deployment", "web", "dep-uid")],
+        ),
+        _pod(
+            "new", "", "demo", ready=True, refs=[_ref("Deployment", "web", "dep-uid")]
+        ),
     ]
 
 
@@ -397,7 +511,8 @@ def test_n04_cluster_prefixed_keys_do_not_share_a_card():
     east, west = "east|demo/Pod/old#novuid", "west|demo/Pod/old#novuid"
     buckets = {
         "requires_attention": {east: _failed(), west: _failed()},
-        "investigate": {}, "normal": {},
+        "investigate": {},
+        "normal": {},
     }
     cards = _workload_group_cards(buckets, index, {east: "demo", west: "demo"})
     assert len(cards) == 2
@@ -431,10 +546,8 @@ def test_n04_index_without_cluster_id_serves_every_key():
 
 
 SAME_NAME_JOB_DOCS = [
-    _pod("p1", "p1", "demo", ready=False,
-         refs=[_ref("Job", "batch", "job-uid-1")]),
-    _pod("p2", "p2", "demo", ready=False,
-         refs=[_ref("Job", "batch", "job-uid-2")]),
+    _pod("p1", "p1", "demo", ready=False, refs=[_ref("Job", "batch", "job-uid-1")]),
+    _pod("p2", "p2", "demo", ready=False, refs=[_ref("Job", "batch", "job-uid-2")]),
 ]
 K1, K2 = "demo/Pod/p1#uid=p1", "demo/Pod/p2#uid=p2"
 
@@ -444,7 +557,8 @@ def test_n05a_distinct_owner_uids_export_distinct_group_keys():
     index = build_ownership_index(SAME_NAME_JOB_DOCS, [])
     buckets = {
         "requires_attention": {K1: _failed(), K2: _failed()},
-        "investigate": {}, "normal": {},
+        "investigate": {},
+        "normal": {},
     }
     cards = _workload_group_cards(buckets, index, {K1: "demo", K2: "demo"})
     assert len(cards) == 2
@@ -471,19 +585,29 @@ def test_n05b_identity_keeps_distinct_owner_uids_apart():
 def test_n05_same_owner_uid_still_shares_one_group():
     """Control: one owner keeps its pods together in both steps."""
     docs = [
-        _doc("Job", "batch", "job-uid-1", "demo", spec={"completions": 2},
-             status={"succeeded": 2,
-                     "conditions": [{"type": "Complete", "status": "True"}]}),
-        _pod("p1", "p1", "demo", ready=False,
-             refs=[_ref("Job", "batch", "job-uid-1")]),
-        _pod("p2", "p2", "demo", ready=False,
-             refs=[_ref("Job", "batch", "job-uid-1")]),
+        _doc(
+            "Job",
+            "batch",
+            "job-uid-1",
+            "demo",
+            spec={"completions": 2},
+            status={
+                "succeeded": 2,
+                "conditions": [{"type": "Complete", "status": "True"}],
+            },
+        ),
+        _pod("p1", "p1", "demo", ready=False, refs=[_ref("Job", "batch", "job-uid-1")]),
+        _pod("p2", "p2", "demo", ready=False, refs=[_ref("Job", "batch", "job-uid-1")]),
     ]
     index = build_ownership_index(docs, [])
     cards = _workload_group_cards(
-        {"requires_attention": {K1: _failed(), K2: _failed()},
-         "investigate": {}, "normal": {}},
-        index, {K1: "demo", K2: "demo"},
+        {
+            "requires_attention": {K1: _failed(), K2: _failed()},
+            "investigate": {},
+            "normal": {},
+        },
+        index,
+        {K1: "demo", K2: "demo"},
     )
     assert len(cards) == 1 and len(cards[0]["entity_keys"]) == 2
     # The card key is the shared identity rule's output.
@@ -497,10 +621,21 @@ def test_n05_same_owner_uid_still_shares_one_group():
 def test_n06_job_entity_is_not_grouped_under_a_pods_owner():
     index = build_ownership_index(
         [
-            _doc("Deployment", "web", "dep-uid", "demo", spec={"replicas": 1},
-                 status={"availableReplicas": 1, "readyReplicas": 1}),
-            _pod("old", "pod-old-uid", "demo", ready=False,
-                 refs=[_ref("Deployment", "web", "dep-uid")]),
+            _doc(
+                "Deployment",
+                "web",
+                "dep-uid",
+                "demo",
+                spec={"replicas": 1},
+                status={"availableReplicas": 1, "readyReplicas": 1},
+            ),
+            _pod(
+                "old",
+                "pod-old-uid",
+                "demo",
+                ready=False,
+                refs=[_ref("Deployment", "web", "dep-uid")],
+            ),
         ],
         [],
     )
@@ -515,6 +650,7 @@ def test_n06_job_entity_is_not_grouped_under_a_pods_owner():
     assert pod_identity.startswith("workload:demo/Deployment/web")
     cards = _workload_group_cards(
         {"requires_attention": {pod_ek: _failed()}, "investigate": {}, "normal": {}},
-        index, {pod_ek: "demo"},
+        index,
+        {pod_ek: "demo"},
     )
     assert cards[0]["group_key"] == pod_identity

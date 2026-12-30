@@ -116,7 +116,10 @@ def _web_rollout_docs(available=1, replicas=1):
     """Deployment web -> RS web-rs -> pods old/new, ownerRefs without ns."""
     return [
         _doc(
-            "Deployment", "web", "dep-uid", "demo",
+            "Deployment",
+            "web",
+            "dep-uid",
+            "demo",
             spec={"replicas": replicas},
             status={
                 "replicas": available,
@@ -125,15 +128,26 @@ def _web_rollout_docs(available=1, replicas=1):
             },
         ),
         _doc(
-            "ReplicaSet", "web-rs", "rs-uid", "demo",
+            "ReplicaSet",
+            "web-rs",
+            "rs-uid",
+            "demo",
             owner_refs=[_ref("Deployment", "web", "dep-uid")],
         ),
         _pod_doc(
-            "old", "old", "demo", ready=False, phase="Failed", deleted=True,
+            "old",
+            "old",
+            "demo",
+            ready=False,
+            phase="Failed",
+            deleted=True,
             owner_refs=[_ref("ReplicaSet", "web-rs", "rs-uid")],
         ),
         _pod_doc(
-            "new", "new", "demo", ready=True,
+            "new",
+            "new",
+            "demo",
+            ready=True,
             owner_refs=[_ref("ReplicaSet", "web-rs", "rs-uid")],
         ),
     ]
@@ -150,9 +164,7 @@ def test_g01_owner_namespace_inherited_from_snapshot():
     # ownerReferences carry no namespace; it must be inherited from the
     # snapshot resource (was "" before the fix, so the lookup missed).
     assert owner["namespace"] == "demo"
-    workload = lookup_workload(
-        index, owner["kind"], owner["namespace"], owner["name"]
-    )
+    workload = lookup_workload(index, owner["kind"], owner["namespace"], owner["name"])
     assert workload is not None
     assert workload_fully_available(workload) is True
 
@@ -268,7 +280,8 @@ def test_g04_same_verified_owner_still_shares_one_card():
         "normal": {},
     }
     cards = _workload_group_cards(
-        buckets, index,
+        buckets,
+        index,
         {"demo/Pod/old#uid=old": "demo", "demo/Pod/new#uid=new": "demo"},
     )
     multi = [c for c in cards if len(c["entity_keys"]) > 1]
@@ -283,7 +296,10 @@ def test_g04_same_verified_owner_still_shares_one_card():
 def test_g05_job_availability_requires_completion_evidence():
     docs = [
         _doc(
-            "Job", "batch", "job-uid", "demo",
+            "Job",
+            "batch",
+            "job-uid",
+            "demo",
             spec={"completions": 3},
             status={"succeeded": 1, "active": 2},
         )
@@ -294,21 +310,27 @@ def test_g05_job_availability_requires_completion_evidence():
     # One success out of three completions: incomplete.
     assert workload_fully_available(job) is False
 
-    assert workload_fully_available(
-        {
-            "kind": "Job",
-            "succeeded": 3,
-            "completions": 3,
-            "conditions": [{"type": "Complete", "status": "True"}],
-        }
-    ) is True
-    assert workload_fully_available(
-        {
-            "kind": "Job",
-            "succeeded": 0,
-            "conditions": [{"type": "Failed", "status": "True"}],
-        }
-    ) is False
+    assert (
+        workload_fully_available(
+            {
+                "kind": "Job",
+                "succeeded": 3,
+                "completions": 3,
+                "conditions": [{"type": "Complete", "status": "True"}],
+            }
+        )
+        is True
+    )
+    assert (
+        workload_fully_available(
+            {
+                "kind": "Job",
+                "succeeded": 0,
+                "conditions": [{"type": "Failed", "status": "True"}],
+            }
+        )
+        is False
+    )
     # Work-queue job without spec.completions: unverified, never available.
     assert workload_fully_available({"kind": "Job", "succeeded": 1}) is None
 
@@ -395,7 +417,10 @@ _POD_EVENT = {
 def test_g07_creation_event_order_does_not_change_ownership():
     docs = [
         _doc(
-            "Job", "batch", "job-uid", "demo",
+            "Job",
+            "batch",
+            "job-uid",
+            "demo",
             spec={"completions": 1},
             status={"succeeded": 1},
         )
@@ -415,7 +440,10 @@ def test_g07_creation_event_order_does_not_change_ownership():
 def test_g07_conflicting_valid_candidates_stay_unknown():
     docs = [
         _doc(
-            "Job", "batch", "job-uid", "demo",
+            "Job",
+            "batch",
+            "job-uid",
+            "demo",
             spec={"completions": 1},
             status={"succeeded": 1},
         )
@@ -436,9 +464,7 @@ def test_g08_group_membership_follows_tier_visibility():
     chains = {
         "demo/Pod/ra#uid=1": _failed_entity(),
         "demo/Pod/inv#uid=2": {
-            "chain": [
-                _stamped("Unhealthy", "Warning", "2026-01-01T09:00:00")
-            ]
+            "chain": [_stamped("Unhealthy", "Warning", "2026-01-01T09:00:00")]
         },
         "demo/Pod/norm#uid=3": _started_entity(),
     }
@@ -462,9 +488,7 @@ def test_g08_group_membership_follows_tier_visibility():
             exported |= set(result.get(tier) or {})
         assert exported == expected
         grouped = {
-            ek
-            for card in result["workload_groups"]
-            for ek in card["entity_keys"]
+            ek for card in result["workload_groups"] for ek in card["entity_keys"]
         }
         assert grouped == expected
         # Toggling display flags never changes the classification itself.
@@ -478,23 +502,35 @@ def test_g09_two_jobs_of_one_cronjob_stay_distinct():
     docs = [
         _doc("CronJob", "nightly", "cron-uid", "demo"),
         _doc(
-            "Job", "batch-1", "job-uid-1", "demo",
+            "Job",
+            "batch-1",
+            "job-uid-1",
+            "demo",
             owner_refs=[_ref("CronJob", "nightly", "cron-uid")],
             spec={"completions": 1},
             status={"succeeded": 1, "completionTime": "2026-01-01T10:00:00Z"},
         ),
         _doc(
-            "Job", "batch-2", "job-uid-2", "demo",
+            "Job",
+            "batch-2",
+            "job-uid-2",
+            "demo",
             owner_refs=[_ref("CronJob", "nightly", "cron-uid")],
             spec={"completions": 1},
             status={"succeeded": 1, "completionTime": "2026-01-01T11:00:00Z"},
         ),
         _pod_doc(
-            "p1", "p1", "demo", ready=True,
+            "p1",
+            "p1",
+            "demo",
+            ready=True,
             owner_refs=[_ref("Job", "batch-1", "job-uid-1")],
         ),
         _pod_doc(
-            "p2", "p2", "demo", ready=True,
+            "p2",
+            "p2",
+            "demo",
+            ready=True,
             owner_refs=[_ref("Job", "batch-2", "job-uid-2")],
         ),
     ]
@@ -503,7 +539,9 @@ def test_g09_two_jobs_of_one_cronjob_stay_distinct():
     j1 = lookup_workload(index, "Job", "demo", "batch-1")
     j2 = lookup_workload(index, "Job", "demo", "batch-2")
     assert j1["owner"] == {
-        "kind": "CronJob", "name": "nightly", "uid": "cron-uid",
+        "kind": "CronJob",
+        "name": "nightly",
+        "uid": "cron-uid",
         "namespace": "demo",
     }
     assert j2["owner"]["uid"] == "cron-uid"
@@ -547,6 +585,3 @@ def test_g10_cluster_prefixed_keys_stay_separate():
         "cluster-b|demo/Pod/old#uid=y",
     }
     assert all(c["ownership_confidence"] == "unknown" for c in cards)
-
-
-

@@ -162,7 +162,12 @@ def test_recovery_inside_failure_interval_does_not_clear():
     """
     cfg7 = load_default_coe_config()["step7_combine"]
     data = _chain(
-        _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00", "2026-01-01T11:00:00"),
+        _stamped_step(
+            "NodeMemoryPressure",
+            "Warning",
+            "2026-01-01T09:00:00",
+            "2026-01-01T11:00:00",
+        ),
         _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T10:00:00"),
     )
     tier, reasons, _sup, _resolution = _classify_entity(data, cfg7)
@@ -173,7 +178,12 @@ def test_recovery_inside_failure_interval_does_not_clear():
 def test_recovery_after_last_failure_clears():
     cfg7 = load_default_coe_config()["step7_combine"]
     data = _chain(
-        _stamped_step("NodeMemoryPressure", "Warning", "2026-01-01T09:00:00", "2026-01-01T09:30:00"),
+        _stamped_step(
+            "NodeMemoryPressure",
+            "Warning",
+            "2026-01-01T09:00:00",
+            "2026-01-01T09:30:00",
+        ),
         _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T09:45:00"),
     )
     tier, _reasons, suppressed, _resolution = _classify_entity(data, cfg7)
@@ -267,10 +277,14 @@ def test_recovered_entity_carries_resolution_metadata():
         "cluster/Node/node-a#uid=1": {
             "chain": [
                 _stamped_step(
-                    "NodeMemoryPressure", "Warning",
-                    "2026-01-01T09:00:00", "2026-01-01T09:30:00",
+                    "NodeMemoryPressure",
+                    "Warning",
+                    "2026-01-01T09:00:00",
+                    "2026-01-01T09:30:00",
                 ),
-                _stamped_step("NodeHasSufficientMemory", "Normal", "2026-01-01T09:45:00"),
+                _stamped_step(
+                    "NodeHasSufficientMemory", "Normal", "2026-01-01T09:45:00"
+                ),
             ]
         },
     }

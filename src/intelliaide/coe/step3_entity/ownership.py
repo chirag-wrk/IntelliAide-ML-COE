@@ -48,13 +48,9 @@ _REPLICA_WORKLOAD_KINDS = frozenset(
     {"Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job"}
 )
 # Controllers that emit "SuccessfulCreate" naming a created pod.
-_POD_CREATING_OWNER_KINDS = frozenset(
-    {"ReplicaSet", "DaemonSet", "StatefulSet", "Job"}
-)
+_POD_CREATING_OWNER_KINDS = frozenset({"ReplicaSet", "DaemonSet", "StatefulSet", "Job"})
 _POD_CREATING_REASONS = frozenset({"SuccessfulCreate"})
-_CREATED_POD_RE = re.compile(
-    r"[Cc]reated pod:?\s*[\"']?(?P<pod>\S+?)[\"']?(?:\s|$|\.)"
-)
+_CREATED_POD_RE = re.compile(r"[Cc]reated pod:?\s*[\"']?(?P<pod>\S+?)[\"']?(?:\s|$|\.)")
 
 # SuccessfulCreate and the pod's own first event must be within this many
 # seconds for the event fallback to count as "consistent timestamps".
@@ -181,9 +177,7 @@ def _pod_entry(doc: dict, entry: dict) -> Optional[dict]:
             ready = str(condition.get("status") or "") == "True"
             break
     deletion = meta.get("deletionTimestamp")
-    namespace = (
-        str(meta.get("namespace") or "") or str(entry.get("_namespace") or "")
-    )
+    namespace = str(meta.get("namespace") or "") or str(entry.get("_namespace") or "")
     return {
         "namespace": namespace,
         "name": name,
@@ -208,33 +202,25 @@ def _workload_entry(kind: str, doc: dict, entry: dict) -> Optional[dict]:
         return None
     spec = _spec(doc)
     status = _status(doc)
-    namespace = (
-        str(meta.get("namespace") or "") or str(entry.get("_namespace") or "")
-    )
+    namespace = str(meta.get("namespace") or "") or str(entry.get("_namespace") or "")
     workload: Dict[str, Any] = {
         "kind": kind,
         "namespace": namespace,
         "name": name,
         "uid": str(meta.get("uid") or ""),
-        "owner": _scoped_owner(
-            _controller_ref(meta.get("ownerReferences")), namespace
-        ),
+        "owner": _scoped_owner(_controller_ref(meta.get("ownerReferences")), namespace),
         "spec_replicas": _int_or_none(spec.get("replicas")),
     }
     if kind in ("Deployment", "ReplicaSet", "StatefulSet"):
         workload["replicas"] = _int_or_none(status.get("replicas"))
-        workload["available_replicas"] = _int_or_none(
-            status.get("availableReplicas")
-        )
+        workload["available_replicas"] = _int_or_none(status.get("availableReplicas"))
         workload["ready_replicas"] = _int_or_none(status.get("readyReplicas"))
     elif kind == "DaemonSet":
         workload["desired_scheduled"] = _int_or_none(
             status.get("desiredNumberScheduled")
         )
         workload["number_ready"] = _int_or_none(status.get("numberReady"))
-        workload["number_available"] = _int_or_none(
-            status.get("numberAvailable")
-        )
+        workload["number_available"] = _int_or_none(status.get("numberAvailable"))
     elif kind == "Job":
         workload["succeeded"] = _int_or_none(status.get("succeeded"))
         workload["failed"] = _int_or_none(status.get("failed"))
@@ -351,9 +337,7 @@ def _creation_event_candidates(
         if owner_kind not in _POD_CREATING_OWNER_KINDS:
             continue
         owner_name = str(io.get("name") or "")
-        namespace = str(io.get("namespace") or "") or str(
-            event.get("namespace") or ""
-        )
+        namespace = str(io.get("namespace") or "") or str(event.get("namespace") or "")
         if not owner_name or not namespace:
             continue
         match = _CREATED_POD_RE.search(str(event.get("message") or ""))
@@ -373,9 +357,7 @@ def _creation_event_candidates(
     return candidates
 
 
-def _pod_lifecycles(
-    events: List[dict], namespace: str, pod_name: str
-) -> List[dict]:
+def _pod_lifecycles(events: List[dict], namespace: str, pod_name: str) -> List[dict]:
     """Distinct Pod lifecycles for one (namespace, name), by Pod UID.
 
     A name can be reused: ``p1`` at 10:00 and ``p1`` at 15:00 are two
@@ -418,9 +400,7 @@ def _pod_first_event_ts(
             continue
         if str(io.get("name") or "") != pod_name:
             continue
-        ev_ns = str(io.get("namespace") or "") or str(
-            event.get("namespace") or ""
-        )
+        ev_ns = str(io.get("namespace") or "") or str(event.get("namespace") or "")
         if namespace and ev_ns and ev_ns != namespace:
             continue
         ts = _ts(event.get("firstTimestamp") or event.get("lastTimestamp"))
@@ -472,8 +452,7 @@ def _resolve_event_fallback(
             compatible = [
                 m
                 for m in matches
-                if not m["collection_id"]
-                or m["collection_id"] in doc_collection_ids
+                if not m["collection_id"] or m["collection_id"] in doc_collection_ids
             ]
             if not compatible:
                 continue
@@ -540,9 +519,7 @@ def _resolve_event_fallback(
             covered_uid = entry["uid"]
         if not valid:
             continue
-        identities = {
-            (m["owner_kind"], m["owner_name"], m["owner_uid"]) for m in valid
-        }
+        identities = {(m["owner_kind"], m["owner_name"], m["owner_uid"]) for m in valid}
         if len(identities) != 1:
             entry["ownership_evidence"] = (
                 f"ambiguous SuccessfulCreate matches: {sorted(identities)}"
@@ -553,9 +530,7 @@ def _resolve_event_fallback(
         if owner_kind == "ReplicaSet":
             rs = workloads.get(("ReplicaSet", namespace, owner_name))
             if rs is None or (
-                match["owner_uid"]
-                and rs["uid"]
-                and rs["uid"] != match["owner_uid"]
+                match["owner_uid"] and rs["uid"] and rs["uid"] != match["owner_uid"]
             ):
                 continue
             deployment = rs.get("owner") if rs else None
@@ -671,9 +646,7 @@ def build_ownership_index(
     )
 
     direct = sum(
-        1
-        for p in pods.values()
-        if p.get("ownership_confidence") == OWNERSHIP_DIRECT
+        1 for p in pods.values() if p.get("ownership_confidence") == OWNERSHIP_DIRECT
     )
     fallback = sum(
         1
@@ -810,9 +783,7 @@ def workload_fully_available(workload: Optional[dict]) -> Optional[bool]:
         replicas = workload.get("replicas")
         if ready is None or replicas is None:
             return None
-        return ready >= replicas and (
-            spec_replicas is None or ready >= spec_replicas
-        )
+        return ready >= replicas and (spec_replicas is None or ready >= spec_replicas)
     if kind == "DaemonSet":
         desired = workload.get("desired_scheduled")
         ready = workload.get("number_ready")
@@ -855,7 +826,3 @@ def pod_terminated(pod_entry: Optional[dict], chain_terminal: bool) -> bool:
         if pod_entry.get("phase") in _POD_TERMINAL_PHASES:
             return True
     return bool(chain_terminal)
-
-
-
-

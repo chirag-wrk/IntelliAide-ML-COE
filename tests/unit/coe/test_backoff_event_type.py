@@ -265,11 +265,18 @@ def _supersession_buckets(started_at, *, terminated=True, available=2, spec=2):
                 uid="old",
             ),
             ("demo", "web-7666b9ddd7-vwxyz"): _pod_entry(
-                "web-7666b9ddd7-vwxyz", ready=True, terminated=False, owner=owner,
+                "web-7666b9ddd7-vwxyz",
+                ready=True,
+                terminated=False,
+                owner=owner,
                 uid="new",
             ),
         },
-        {("Deployment", "demo", "web"): _deployment_workload(spec=spec, available=available)},
+        {
+            ("Deployment", "demo", "web"): _deployment_workload(
+                spec=spec, available=available
+            )
+        },
     )
     ns = {old_ek: "demo", new_ek: "demo"}
     return buckets, cfg7, ns, ownership, old_ek, new_ek

@@ -40,6 +40,13 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from intelliaide.coe.entity_keys import (
+    is_pod_entity_key,
+    namespace_from_entity_key,
+    parse_entity_key,
+    pod_name_from_entity_key,
+)
+from intelliaide.coe.recovery import recovery_follows_failure, step_datetime
 from intelliaide.coe.step3_entity.ownership import (
     OWNERSHIP_DIRECT,
     OWNERSHIP_EVENT_FALLBACK,
@@ -50,13 +57,6 @@ from intelliaide.coe.step3_entity.ownership import (
     workload_fully_available,
 )
 from intelliaide.coe.step3_entity.workload_groups import group_identity
-from intelliaide.coe.entity_keys import (
-    is_pod_entity_key,
-    namespace_from_entity_key,
-    parse_entity_key,
-    pod_name_from_entity_key,
-)
-from intelliaide.coe.recovery import recovery_follows_failure, step_datetime
 
 # ── Severity classification ─────────────────────────────────────────────
 
@@ -541,8 +541,7 @@ def _classify_entity(
         if ending is None:
             return False
         return all(
-            _recovery_follows_failure(warning, ending)
-            for warning in unresolved_steps
+            _recovery_follows_failure(warning, ending) for warning in unresolved_steps
         )
 
     def _happy_ending_clears() -> None:
@@ -865,9 +864,7 @@ def _apply_sibling_suppression(
         # recreated Deployment reuses namespace/kind/name with a new
         # UID, and its healthy status must never clear the previous
         # Deployment's failure. No UID to compare -> unverifiable.
-        workload = verified_workload(
-            ownership, owner_kind, _ns, owner_name, _owner_uid
-        )
+        workload = verified_workload(ownership, owner_kind, _ns, owner_name, _owner_uid)
         availability = workload_fully_available(workload)
         if availability is not True:
             continue
@@ -884,8 +881,7 @@ def _apply_sibling_suppression(
             if _chain_reached_started(chain):
                 continue
             chain_terminal = any(
-                _reason_in(step.get("reason", ""), lifecycle_terminal)
-                for step in chain
+                _reason_in(step.get("reason", ""), lifecycle_terminal) for step in chain
             )
             if not pod_terminated(peer.get("pod_entry"), chain_terminal):
                 continue
@@ -1087,9 +1083,7 @@ def _workload_group_cards(
             card["entity_keys"].append(ek)
             card["tiers"][tier].append(ek)
             card["warning_reasons"].extend(ent.get("warning_reasons") or [])
-            card["warning_reasons"].extend(
-                ent.get("suppressed_warning_reasons") or []
-            )
+            card["warning_reasons"].extend(ent.get("suppressed_warning_reasons") or [])
 
     cards: List[dict] = []
     for _gkey, card in groups.items():
@@ -1177,9 +1171,7 @@ def categorise_chains(
 
     for ek, data in chains.items():
         cleaned = _clean_entity(data, severity_rules["hard_failure"])
-        tier, warning_reasons, suppressed, resolution = _classify_entity(
-            cleaned, cfg7
-        )
+        tier, warning_reasons, suppressed, resolution = _classify_entity(cleaned, cfg7)
         cleaned["severity"] = tier
         if warning_reasons:
             cleaned["warning_reasons"] = sorted(set(warning_reasons))

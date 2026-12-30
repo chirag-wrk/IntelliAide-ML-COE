@@ -35,15 +35,15 @@ pull request; both must pass before merge.
 ## Pull requests
 
 1. Branch from `main`.
-2. Commit with a DCO sign-off:
+2. Commit your changes. Adding a DCO sign-off is good practice, although
+   the openshift org does not gate merges on it for this repository:
 
    ```bash
    git commit -s
    ```
 
-   Every commit must end with `Signed-off-by: Your Name <you@example.com>`
-   (see the [Developer Certificate of Origin](https://developercertificate.org/)).
-   PRs failing the DCO check cannot merge.
+   The `Signed-off-by: Your Name <you@example.com>` trailer certifies the
+   [Developer Certificate of Origin](https://developercertificate.org/).
 
 3. Open the PR against `main`. Reviews run through prow:
 

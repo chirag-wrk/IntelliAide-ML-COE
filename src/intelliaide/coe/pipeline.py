@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Tuple
 
 import yaml
 
+from intelliaide.coe.entity_keys import parse_entity_key
 from intelliaide.coe.step0_cluster_state import (
     discover_cluster_state,
     find_archive_root,
@@ -32,7 +33,6 @@ from intelliaide.coe.step1_parse.parse_normalize import (
 )
 from intelliaide.coe.step2_features.feature_engineering import run as step2_run
 from intelliaide.coe.step3_entity.entity_bucket import run as step3_run
-from intelliaide.coe.entity_keys import parse_entity_key
 from intelliaide.coe.step3_entity.ownership import build_ownership_index
 from intelliaide.coe.step5_merge.merge_clusters import run as step5_run
 from intelliaide.coe.step7_combine.combine_outputs import (

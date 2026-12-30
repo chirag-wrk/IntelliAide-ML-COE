@@ -311,7 +311,8 @@ def discover_cluster_state(
                         _read_file(file_path, kind, namespace=ns_dir.name)
             report["namespaced_resources_found"] = bool(specs_found)
             report["missing_namespaced_resources"] = [
-                rel for _kind, rel in NAMESPACED_RESOURCE_SPECS
+                rel
+                for _kind, rel in NAMESPACED_RESOURCE_SPECS
                 if rel not in specs_found
             ]
 

@@ -655,9 +655,7 @@ class TestDiscovery(unittest.TestCase):
                                 "spec": {"nodeName": "node-a"},
                                 "status": {
                                     "phase": "Running",
-                                    "conditions": [
-                                        {"type": "Ready", "status": "True"}
-                                    ],
+                                    "conditions": [{"type": "Ready", "status": "True"}],
                                 },
                             }
                         ],
@@ -755,14 +753,17 @@ class TestDiscovery(unittest.TestCase):
                     return []
                 return list(real_glob(self, pattern))
 
-            with mock.patch.object(
-                discover_module,
-                "_extended_glob",
-                side_effect=lambda base, pattern: (
-                    [str(pool_file)] if "machineconfigpools" in pattern else []
+            with (
+                mock.patch.object(
+                    discover_module,
+                    "_extended_glob",
+                    side_effect=lambda base, pattern: (
+                        [str(pool_file)] if "machineconfigpools" in pattern else []
+                    ),
                 ),
-            ), mock.patch.object(
-                Path, "glob", side_effect=_selective_glob, autospec=True
+                mock.patch.object(
+                    Path, "glob", side_effect=_selective_glob, autospec=True
+                ),
             ):
                 docs, report = discover_cluster_state(tmp)
 
