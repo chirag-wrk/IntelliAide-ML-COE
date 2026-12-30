@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 import intelliaide
-from intelliaide.coe.step7_combine.entity_keys import kind_from_entity_key
+from intelliaide.coe.entity_keys import kind_from_entity_key
 from intelliaide.session import AnalysisSession
 
 

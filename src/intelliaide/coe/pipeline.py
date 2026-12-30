@@ -1,4 +1,4 @@
-"""Run the COE chronology pipeline (steps 0–8).
+"""Run the COE chronology pipeline (steps 0–9).
 
 Step 0 (``step0_cluster_state``) reads the cluster-scoped resource files
 from a must-gather archive and Step 1's ``parse_cluster_state`` converts
@@ -32,6 +32,8 @@ from intelliaide.coe.step1_parse.parse_normalize import (
 )
 from intelliaide.coe.step2_features.feature_engineering import run as step2_run
 from intelliaide.coe.step3_entity.entity_bucket import run as step3_run
+from intelliaide.coe.entity_keys import parse_entity_key
+from intelliaide.coe.step3_entity.ownership import build_ownership_index
 from intelliaide.coe.step5_merge.merge_clusters import run as step5_run
 from intelliaide.coe.step7_combine.combine_outputs import (
     build_entity_namespace_map,
@@ -39,7 +41,8 @@ from intelliaide.coe.step7_combine.combine_outputs import (
 from intelliaide.coe.step7_combine.combine_outputs import (
     run as step7_run,
 )
-from intelliaide.coe.step8 import report_exports as step8_run
+from intelliaide.coe.step8_summarise import summarise as step8_summarise
+from intelliaide.coe.step9_export import report_exports as step9_run
 
 # Branch name -> module path. Imported on demand by _load_branch().
 STEP4_BRANCHES = {
@@ -136,21 +139,25 @@ def _cluster_state_roots(cfg: dict, events: List[Dict[str, Any]]) -> List[str]:
 
 
 def run_cluster_state(cfg: dict, events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Step 0 + cluster-state parse: fetch the 4 files, normalise to events.
+    """Step 0 + cluster-state parse: fetch resources, normalise to events.
 
     Returns the synthetic events (empty when disabled or unavailable) and
-    records the UID index on ``cfg`` for Step 2 identity repair.
+    records the UID index and the verified ownership index on ``cfg`` for
+    Step 2 identity repair and Step 3/7 grouping and supersession.
     """
     cs_cfg = cfg.get("cluster_state") or {}
     if not cs_cfg.get("enabled", True):
         return []
 
+    include_namespaced = cs_cfg.get("namespaced_resources", True)
     documents = []
     fetch_reports = []
     seen_files = set()
     # Roots are already deduplicated, so each archive is read exactly once.
     for root in _cluster_state_roots(cfg, events):
-        docs, report = discover_cluster_state(root)
+        docs, report = discover_cluster_state(
+            root, include_namespaced=include_namespaced
+        )
         if not report.get("cluster_scoped_found"):
             continue
         # Safety net only: distinct roots can still overlap when one
@@ -169,21 +176,69 @@ def run_cluster_state(cfg: dict, events: List[Dict[str, Any]]) -> List[Dict[str,
 
     cs_events, uid_index, parse_report = step1_cluster_state.run(documents, cfg)
 
+    # Verified ownership (Pod -> ReplicaSet -> Deployment through UIDs,
+    # SuccessfulCreate event fallback) from the fetched snapshots + the
+    # parsed namespaced events.
+    ownership_index = build_ownership_index(documents, events, cfg)
+    cfg["_ownership_index"] = ownership_index
+
     cfg["_cluster_state_uid_index"] = uid_index
     cfg["_cluster_state_report"] = {
         "found": True,
         "archive_roots": [r["archive_root"] for r in fetch_reports],
         "files_read": sum(r["files_read"] for r in fetch_reports),
         "files_failed": [f for r in fetch_reports for f in r["files_failed"]],
+        "files_long_path": [
+            f for r in fetch_reports for f in r.get("files_long_path", [])
+        ],
         "files_redacted": [
             f for r in fetch_reports for f in r.get("files_redacted", [])
         ],
         "missing_resources": sorted(
             {m for r in fetch_reports for m in r["missing_resources"]}
         ),
+        "namespaces_scanned": sum(
+            r.get("namespaces_scanned", 0) for r in fetch_reports
+        ),
+        "namespaced_resources_found": any(
+            r.get("namespaced_resources_found") for r in fetch_reports
+        ),
+        "missing_namespaced_resources": sorted(
+            {
+                m
+                for r in fetch_reports
+                for m in r.get("missing_namespaced_resources", [])
+                if r.get("namespaces_scanned")
+            }
+        ),
+        "ownership": ownership_index.get("report", {}),
         **parse_report,
     }
     return cs_events
+
+
+def _assert_single_cluster(features: List[Dict[str, Any]]) -> None:
+    """Reject a run whose entity keys mix cluster prefixes.
+
+    One run reads one archive, i.e. one cluster: the ownership
+    snapshots are keyed by namespace and name only, and the severity
+    views compare pods as peers. Two clusters in one run would need
+    every lookup and every group to carry the cluster, which this
+    pipeline does not support -- so the limit is enforced here rather
+    than left to produce quietly mixed output.
+    """
+    clusters = set()
+    for event in features:
+        parsed = parse_entity_key(event.get("entity_key", ""))
+        if parsed is not None:
+            clusters.add(parsed.cluster_id)
+    if len(clusters) > 1:
+        raise ValueError(
+            "Entity keys mix cluster prefixes: "
+            f"{sorted(repr(c) for c in clusters)}. "
+            "One run supports one cluster; run the pipeline once per "
+            "archive, or unset pipeline.cluster_id."
+        )
 
 
 def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -203,6 +258,7 @@ def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         events = events + cluster_state_events
 
     features = step2_run(events, cfg)
+    _assert_single_cluster(features)
     buckets = step3_run(features, cfg)
 
     step4_method = (cfg.get("step4_cluster") or {}).get("method", DEFAULT_STEP4_METHOD)
@@ -227,7 +283,15 @@ def run_coe_pipeline(cfg: dict) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     cfg.setdefault("_report_context", {})
     cfg["_report_context"].setdefault("json_source_path", out_path)
 
-    export_summary = step8_run.run(file_payload, cfg)
+    # Step 8 -- summary lists. Adds warnings_to_review, node_operations,
+    # cascades and suppressed_count next to the tiers (plus the pod -> node
+    # annotations) and rewrites chronology_chains.json in place, so every
+    # consumer of the file gets the same classification.
+    file_payload, summarise_summary = step8_summarise.run(file_payload, cfg)
+    summary.update(summarise_summary)
+
+    # Step 9 -- derived reports (RA Pod JSON + HTML) from the final document.
+    export_summary = step9_run.run(file_payload, cfg)
     summary.update(export_summary)
 
     return file_payload, summary

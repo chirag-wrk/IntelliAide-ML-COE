@@ -17,6 +17,12 @@ pipeline:
 cluster_state:
   enabled: true
   # archive_root: ""   # optional; else derived from event source paths
+  # Also fetch namespaced workload snapshots (namespaces/*/core/pods.yaml,
+  # apps/replicasets.yaml, apps/deployments.yaml, apps/daemonsets.yaml,
+  # apps/statefulsets.yaml, batch/jobs.yaml, batch/cronjobs.yaml) for the
+  # verified ownership index. Without them, pod ownership is unknown:
+  # grouping shows one card per pod and supersession never fires.
+  namespaced_resources: true
 
 step1_parse:
   dedup_mode: none                        # none | per_collection_event_uid
@@ -57,6 +63,15 @@ step3_entity:
     - ClusterVersion
     - ClusterOperator
     - MachineConfigPool
+    # Workload kinds: their events (SuccessfulCreate, FailedCreate, ...)
+    # were previously filtered out here, which hid ReplicaSet/Deployment
+    # level failures and made ownership resolution impossible downstream.
+    - ReplicaSet
+    - Deployment
+    - StatefulSet
+    - DaemonSet
+    - Job
+    - CronJob
   # workload_name_patterns:                 # regex; default strips -kf-N / -N suffix
   #   - "-kf-\\d+$"
     # OpenShift kinds -- uncomment as needed:
@@ -194,26 +209,60 @@ step7_combine:
     # Node and cluster level recovery
     - NodeReadyTransition
     - MachineConfigPoolUpdated
+    - MachineConfigPoolNotDegraded
+    - ClusterOperatorNotDegraded
+    - ClusterOperatorAvailable
+    - ClusterVersionNotFailing
+    - NodeNetworkAvailable
     - OSUpgradeApplied
     - ClusterUpgradeCompleted   # version suffix stripped before matching
 
   # Warnings that report a specific condition still being true in the
   # snapshot. These clear only on their matching counter-condition, never
   # on a generic positive step: a node can be Ready while memory pressure
-  # persists, so NodeReadyTransition must not downgrade NodeMemoryPressure.
+  # persists, so NodeReadyTransition must not downgrade NodeMemoryPressure,
+  # and Starting must not downgrade NodeNotReadyTransition.
+  # MachineConfigPoolDegraded clears on MachineConfigPoolNotDegraded (the
+  # snapshot shows no degradation) -- a later Updated condition does not
+  # reconcile degraded machines still present in the same snapshot.
   # Set to {} to fall back to the generic happy-ending behaviour.
   condition_recovery_reasons:
     NodeMemoryPressure: [NodeHasSufficientMemory]
     NodeDiskPressure: [NodeHasNoDiskPressure]
     NodePIDPressure: [NodeHasSufficientPID]
     NodeNetworkUnavailable: [NodeNetworkAvailable, ConnectivityRestored]
+    NodeNotReadyTransition: [NodeReadyTransition]
     NodeCordoned: [Uncordon]
     ClusterOperatorDegraded: [ClusterOperatorNotDegraded]
     ClusterOperatorUnavailable: [ClusterOperatorAvailable]
     ClusterVersionFailing: [ClusterVersionNotFailing]
-    MachineConfigPoolDegraded: [MachineConfigPoolUpdated]
+    MachineConfigPoolDegraded: [MachineConfigPoolNotDegraded]
 
-step8_reports:
+# Step 8 -- summary lists written into chronology_chains.json next to the
+# three tiers: warnings_to_review, node_operations, cascades and
+# suppressed_count. Thresholds that used to be hardcoded in the Pendrive
+# report adapter live here, next to the severity rules they combine with.
+step8_summarise:
+  node_episode_gap_minutes: 60    # quiet gap that splits node episodes
+  cascade_window_minutes: 10      # first_seen gap that keeps pods in one cascade
+  cascade_min_pods: 2             # entities needed for a cascade entry
+  sustained_warning_threshold: 20 # noise-only entities above this are shown
+  # Node bookkeeping: always routine for node_operations.
+  routine_node_reasons:
+    - NodeAllocatableEnforced
+    - RegisteredNode
+    - ConfigDriftMonitorStarted
+    - ConfigDriftMonitorStopped
+    - AddSigtermProtection
+    - RemoveSigtermProtection
+  # A pressure-clearing report is routine only when the pressure did not
+  # start in the same episode; otherwise it is the recovery.
+  pressure_cleared_by:
+    NodeDiskPressure: [NodeHasNoDiskPressure]
+    NodeMemoryPressure: [NodeHasSufficientMemory]
+    NodePIDPressure: [NodeHasSufficientPID]
+
+step9_reports:
   export_html: true          # chronology_report.html (summary of full step 7 JSON)
   export_ra_pods_json: true  # chronology_chains_ra_pods.json (requires_attention Pods)
   html_kind: all             # resource scope in HTML (Pod, Node, PVC, or all)

@@ -1,4 +1,10 @@
-"""Parse COE entity_key strings (legacy and namespace/kind/name forms)."""
+"""Parse COE entity_key strings (legacy and namespace/kind/name forms).
+
+Shared identity module for the COE package: step 3 grouping and step 7
+combine both consume the entity-key grammar that step 2 emits, so the
+parser lives at the package level rather than under any one step (the
+grouping review asked for a common module to avoid cross-step imports).
+"""
 
 from __future__ import annotations
 

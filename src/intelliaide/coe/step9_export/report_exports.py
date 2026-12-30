@@ -1,16 +1,16 @@
-"""Step 8 — chronology report exports (RA Pod JSON, HTML summary)."""
+"""Step 9 — chronology report exports (RA Pod JSON, HTML summary)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict
 
-from intelliaide.coe.step8.chronology_exports import (
+from intelliaide.coe.step9_export.chronology_exports import (
     CHRONOLOGY_RA_PODS_JSON_NAME,
     build_ra_pods_document,
     write_coe_json,
 )
-from intelliaide.coe.step8.html_report import (
+from intelliaide.coe.step9_export.html_report import (
     CHRONOLOGY_HTML_NAME,
     export_coe_chronology_html,
 )
@@ -19,7 +19,7 @@ from intelliaide.coe.step8.html_report import (
 def run(document: dict, cfg: dict) -> Dict[str, Any]:
     """Write optional derived reports from step 7 JSON payload.
 
-    Config: ``step8_reports`` (``export_html``, ``export_ra_pods_json``,
+    Config: ``step9_reports`` (``export_html``, ``export_ra_pods_json``,
     ``html_kind``, ``html_samples``, ``html_title``).
 
     Context (optional): ``cfg["_report_context"]`` with ``session_id``,
@@ -28,13 +28,17 @@ def run(document: dict, cfg: dict) -> Dict[str, Any]:
     if not isinstance(document, dict):
         raise ValueError("document must be a dict")
 
-    step8 = cfg.get("step8_reports", {})
+    step9 = cfg.get("step9_reports")
+    if step9 is None:
+        # Back-compat: before the summary step existed this block was
+        # configured under ``step8_reports``.
+        step9 = cfg.get("step8_reports", {})
     output_dir = Path(cfg.get("pipeline", {}).get("output_dir", "output/"))
     output_dir.mkdir(parents=True, exist_ok=True)
     ctx = cfg.get("_report_context") or {}
 
-    export_html = bool(step8.get("export_html", True))
-    export_ra_pods = bool(step8.get("export_ra_pods_json", True))
+    export_html = bool(step9.get("export_html", True))
+    export_ra_pods = bool(step9.get("export_ra_pods_json", True))
 
     json_source = Path(
         ctx.get("json_source_path") or output_dir / "chronology_chains.json"
@@ -53,7 +57,7 @@ def run(document: dict, cfg: dict) -> Dict[str, Any]:
 
     if export_html:
         html_path = output_dir / CHRONOLOGY_HTML_NAME
-        html_title = step8.get("html_title")
+        html_title = step9.get("html_title")
         title = html_title or f"COE chronology — {session_id}"
         generated_at = None
         meta = document.get("metadata")
@@ -62,8 +66,8 @@ def run(document: dict, cfg: dict) -> Dict[str, Any]:
         export_coe_chronology_html(
             document,
             html_path,
-            kind=str(step8.get("html_kind", "all")),
-            samples=int(step8.get("html_samples", 2)),
+            kind=str(step9.get("html_kind", "all")),
+            samples=int(step9.get("html_samples", 2)),
             title=str(title),
             generated_at=str(generated_at) if generated_at else None,
             source_name=source_name,

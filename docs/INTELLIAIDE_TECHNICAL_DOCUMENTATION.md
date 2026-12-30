@@ -261,8 +261,8 @@ result = intelliaide.build_coe_chronology(
     session,
     must_gather_path="/path/to/must-gather-root",
     output_dir=None,
-    export_html=None,  # default True (config step8_reports.export_html)
-    export_ra_pods_json=None,  # default True (config step8_reports.export_ra_pods_json)
+    export_html=None,  # default True (config step9_reports.export_html)
+    export_ra_pods_json=None,  # default True (config step9_reports.export_ra_pods_json)
 )
 # Always: chronology_chains.json
 # If export_ra_pods_json: chronology_chains_ra_pods.json (requires_attention Pod/* only)
@@ -286,7 +286,7 @@ intelliaide.export_coe_chronology_html(
 )
 ```
 
-Or CLI: `python -m intelliaide.coe.step8.html_report --input chronology_chains.json --output chronology_report.html`
+Or CLI: `python -m intelliaide.coe.step9_export.html_report --input chronology_chains.json --output chronology_report.html`
 
 
 | `must_gather_path`                                  | Behavior                     |
@@ -296,7 +296,7 @@ Or CLI: `python -m intelliaide.coe.step8.html_report --input chronology_chains.j
 | Single events YAML file or glob string              | Used as-is                   |
 
 
-Pipeline is fixed to **hybrid clustering + n-gram sequence mining** (not configurable on the public API). Report exports run in **step 8** (`step8_reports` in config).
+Pipeline is fixed to **hybrid clustering + n-gram sequence mining** (not configurable on the public API). Report exports run in **step 8** (`step9_reports` in config).
 
 `perform_rca()` / `generate_causal_dag()` / `continue_with_feedback()`:
 

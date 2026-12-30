@@ -16,7 +16,7 @@ from intelliaide.coe.step7_combine.combine_outputs import (
     _flatten_for_csv,
     categorise_chains,
 )
-from intelliaide.coe.step8 import html_report as report
+from intelliaide.coe.step9_export import html_report as report
 
 CFG7 = {
     "hard_failure_reasons": ["BackOff"],
@@ -43,14 +43,14 @@ def _step(reason, event_type="Normal"):
 def test_image_pull_backoff_normal_type_is_requires_attention():
     """An image-pull back-off (BackOff, type Normal) is not healthy."""
     data = _chain(_step("Pulling"), _step("BackOff"))
-    tier, reasons, _suppressed = _classify_entity(data, CFG7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert "BackOff" in reasons
 
 
 def test_restart_backoff_warning_type_still_requires_attention():
     data = _chain(_step("BackOff", "Warning"))
-    tier, reasons, _suppressed = _classify_entity(data, CFG7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert "BackOff" in reasons
 
@@ -58,14 +58,14 @@ def test_restart_backoff_warning_type_still_requires_attention():
 def test_recovered_image_pull_backoff_downgrades_to_normal():
     """A later Pulled happy ending still suppresses the hard failure."""
     data = _chain(_step("BackOff"), _step("Pulled"))
-    tier, _reasons, suppressed = _classify_entity(data, CFG7)
+    tier, _reasons, suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "normal"
     assert "BackOff" in suppressed
 
 
 def test_still_failing_image_pull_backoff_has_no_happy_ending():
     data = _chain(_step("BackOff"))
-    tier, reasons, _suppressed = _classify_entity(data, CFG7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, CFG7)
     assert tier == "requires_attention"
     assert reasons == ["BackOff"]
 
@@ -74,7 +74,7 @@ def test_packaged_config_classifies_image_pull_backoff():
     """End-to-end over the shipped rules, not a hand-built cfg."""
     cfg7 = load_default_coe_config()["step7_combine"]
     data = _chain(_step("Pulling"), _step("BackOff"))
-    tier, reasons, _suppressed = _classify_entity(data, cfg7)
+    tier, reasons, _suppressed, _resolution = _classify_entity(data, cfg7)
     assert tier == "requires_attention"
     assert "BackOff" in reasons
 
@@ -169,7 +169,56 @@ def test_csv_flatten_includes_hard_failure_column():
 # ── Sibling supersession ─────────────────────────────────────────────────
 
 
-def _supersession_buckets(started_at):
+def _deployment_owner(ns="demo", name="web", uid="dep-1"):
+    return {"kind": "Deployment", "name": name, "uid": uid, "namespace": ns}
+
+
+def _pod_entry(
+    name,
+    *,
+    ns="demo",
+    ready=True,
+    terminated=True,
+    owner=None,
+    confidence="direct",
+    uid=None,
+):
+    # uid defaults to a per-name value; tests that assert verified
+    # ownership must pass the UID their entity key carries (#uid=...).
+    return {
+        "namespace": ns,
+        "name": name,
+        "uid": uid or f"uid-{name}",
+        "phase": "Succeeded" if terminated else "Pending",
+        "deletion_timestamp": "2026-01-01T10:05:00Z" if terminated else "",
+        "ready": ready,
+        "node_name": "",
+        "owner_references": [],
+        "owner": owner,
+        "ownership_confidence": confidence,
+        "ownership_evidence": "test fixture",
+    }
+
+
+def _deployment_workload(ns="demo", name="web", spec=2, available=2):
+    return {
+        "kind": "Deployment",
+        "namespace": ns,
+        "name": name,
+        "uid": "dep-1",
+        "owner": None,
+        "spec_replicas": spec,
+        "replicas": available,
+        "available_replicas": available,
+        "ready_replicas": available,
+    }
+
+
+def _ownership_index(pods, workloads):
+    return {"pods": pods, "workloads": workloads, "report": {}}
+
+
+def _supersession_buckets(started_at, *, terminated=True, available=2, spec=2):
     old_ek = "demo/Pod/web-7666b9ddd7-abcde#uid=old"
     new_ek = "demo/Pod/web-7666b9ddd7-vwxyz#uid=new"
     buckets = {
@@ -205,21 +254,54 @@ def _supersession_buckets(started_at):
         "suppress_superseded_siblings": True,
         "supersede_terminal_reasons": ["BackOff"],
     }
-    return buckets, cfg7, {old_ek: "demo", new_ek: "demo"}, old_ek, new_ek
+    owner = _deployment_owner()
+    ownership = _ownership_index(
+        {
+            ("demo", "web-7666b9ddd7-abcde"): _pod_entry(
+                "web-7666b9ddd7-abcde",
+                ready=False,
+                terminated=terminated,
+                owner=owner,
+                uid="old",
+            ),
+            ("demo", "web-7666b9ddd7-vwxyz"): _pod_entry(
+                "web-7666b9ddd7-vwxyz", ready=True, terminated=False, owner=owner,
+                uid="new",
+            ),
+        },
+        {("Deployment", "demo", "web"): _deployment_workload(spec=spec, available=available)},
+    )
+    ns = {old_ek: "demo", new_ek: "demo"}
+    return buckets, cfg7, ns, ownership, old_ek, new_ek
 
 
 def test_started_sibling_supersedes_image_pull_backoff_pod():
-    buckets, cfg7, ns, old_ek, new_ek = _supersession_buckets("2026-01-01T10:05:00")
-    count = _apply_sibling_suppression(buckets, cfg7, ns)
+    """A Normal-typed BackOff is superseded when every check is verified."""
+    buckets, cfg7, ns, ownership, old_ek, new_ek = _supersession_buckets(
+        "2026-01-01T10:05:00"
+    )
+    count = _apply_sibling_suppression(buckets, cfg7, ns, ownership)
     assert count == 1
     assert old_ek not in buckets["requires_attention"]
     assert buckets["normal"][old_ek]["superseded_by"] == new_ek
+    evidence = buckets["normal"][old_ek]["resolution_evidence"]
+    assert evidence["checks"] == {
+        "pod_terminated": True,
+        "replacement_ready": True,
+        "workload_available": True,
+    }
 
 
-def test_earlier_started_sibling_does_not_supersede_later_backoff():
-    """The Normal-typed BackOff step must provide the failure timestamp."""
-    buckets, cfg7, ns, old_ek, _new_ek = _supersession_buckets("2026-01-01T09:55:00")
-    count = _apply_sibling_suppression(buckets, cfg7, ns)
+def test_live_backoff_pod_is_never_superseded():
+    """An unterminated pod keeps its failure even with a healthy sibling.
+
+    The gating is verified outcome, not event timing: without deletion or
+    termination evidence the Normal-typed BackOff stays actionable.
+    """
+    buckets, cfg7, ns, ownership, old_ek, _new_ek = _supersession_buckets(
+        "2026-01-01T10:05:00", terminated=False
+    )
+    count = _apply_sibling_suppression(buckets, cfg7, ns, ownership)
     assert count == 0
     assert old_ek in buckets["requires_attention"]
 

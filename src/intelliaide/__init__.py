@@ -31,7 +31,7 @@ from intelliaide.api_run import continue_with_feedback, run
 # Top-level convenience API — each function is independently callable
 from intelliaide.api_select_files import select_files
 from intelliaide.api_validate_token_budget import validate_token_budget
-from intelliaide.coe.step8.html_report import export_coe_chronology_html
+from intelliaide.coe.step9_export.html_report import export_coe_chronology_html
 from intelliaide.config import IntelliAideConfig
 
 # Hydra API for downloading must-gather dumps from Red Hat support cases

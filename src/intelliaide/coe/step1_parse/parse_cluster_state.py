@@ -77,6 +77,27 @@ _NODE_PRESSURE_CONDITIONS = (
 CONFIDENCE_EXPLICIT = "explicit"
 CONFIDENCE_APPROXIMATE = "approximate"
 
+# How the timestamp on a synthetic event was obtained:
+#   condition_transition -- the condition's own lastTransitionTime
+#   unknown              -- the onset was NOT observed; the timestamp is a
+#                           placement fallback (snapshot moment / object
+#                           creation) and must not be read as the incident
+#                           start. The finding itself is still current state.
+ONSET_CONDITION_TRANSITION = "condition_transition"
+ONSET_UNKNOWN = "unknown"
+
+# Recovery reasons the Step 7 condition-recovery map expects. The
+# corresponding *warning* reasons are emitted when the condition is
+# off-nominal; these are emitted when the snapshot reports the healthy
+# counterpart, so a warning can be cleared by snapshot evidence instead of
+# depending on a matching retained Event.
+_NODE_CLEARANCE_REASONS = {
+    "MemoryPressure": "NodeHasSufficientMemory",
+    "DiskPressure": "NodeHasNoDiskPressure",
+    "PIDPressure": "NodeHasSufficientPID",
+    "NetworkUnavailable": "NodeNetworkAvailable",
+}
+
 
 def _conditions(status: dict) -> List[dict]:
     """Return the conditions list from a status block, or []."""
@@ -143,6 +164,7 @@ def _build_event(
     confidence: str,
     source_file: str,
     collection_id: str,
+    onset: str = ONSET_CONDITION_TRANSITION,
 ) -> dict:
     """Assemble one synthetic Event in core/v1 shape.
 
@@ -153,6 +175,10 @@ def _build_event(
 
     ``involvedObject.namespace`` is always empty: these objects are
     cluster-scoped and have no namespace of their own.
+
+    ``_synthetic_onset`` records whether *timestamp* is the condition's own
+    transition (``condition_transition``) or a placement fallback whose
+    relation to the real onset is unknown (``unknown``).
     """
     return {
         "kind": "Event",
@@ -181,10 +207,27 @@ def _build_event(
         },
         "_synthetic": True,
         "_synthetic_confidence": confidence,
+        "_synthetic_onset": onset,
         "_source_file": source_file,
         "_ingest_file": source_file,
         "_collection_id": collection_id,
     }
+
+
+def _snapshot_moment(conditions: List[dict], ident: dict) -> str:
+    """Best available "as of" timestamp for a snapshot-derived finding.
+
+    Used only to *place* a current-status finding on the chronology when
+    the condition carries no ``lastTransitionTime`` of its own; the event
+    is tagged ``onset=unknown`` so the timestamp is never read as the
+    incident start.
+    """
+    latest = ""
+    for condition in conditions:
+        _ctype, _cstatus, transition, _msg, _creason = _condition_fields(condition)
+        if transition and transition > latest:
+            latest = transition
+    return latest or _rfc3339(ident.get("creationTimestamp"))
 
 
 def _normalise_node(doc: dict, ident: dict, emit) -> None:
@@ -194,23 +237,48 @@ def _normalise_node(doc: dict, ident: dict, emit) -> None:
     recent transition, so an inferred restart is a lower bound on restart
     history rather than a complete record.
 
-    Pressure conditions are emitted only when present and True.  Several
-    of them (notably NetworkUnavailable) are published by some network
-    plugins and omitted by others, so absence means "not reported", never
-    "healthy" -- claiming the latter would be an unsupported inference.
+    Pressure conditions are emitted when present and True.  A present
+    condition with status False emits the matching clearance reason, so a
+    historical pressure warning can be resolved by snapshot evidence
+    without a matching retained Event.  Conditions that are absent mean
+    "not reported", never "healthy" -- claiming the latter would be an
+    unsupported inference (notably NetworkUnavailable, which only some
+    network plugins publish).
+
+    A True pressure condition without ``lastTransitionTime`` is still a
+    current failure: it is emitted with ``onset=unknown``, placed at the
+    snapshot moment instead of an invented incident time.
     """
     status = doc.get("status") or {}
     name = ident["name"]
     ready_transition = ""
+    conditions = _conditions(status)
+    snapshot_moment = _snapshot_moment(conditions, ident)
 
-    for condition in _conditions(status):
+    for condition in conditions:
         ctype, cstatus, transition, message, creason = _condition_fields(condition)
-        if not transition:
-            continue
+        onset = ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
 
         if ctype == "Ready":
             ready_transition = transition
             ready = cstatus == "True"
+            # Ready=False is a current failure even without a transition
+            # time; Ready=True without one is inert and dropped.
+            if not ready and not transition and snapshot_moment:
+                emit(
+                    reason="NodeNotReadyTransition",
+                    event_type="Warning",
+                    message=_truncate(
+                        f"Node {name} Ready={cstatus} "
+                        f"(onset unknown; reported without lastTransitionTime)"
+                    ),
+                    timestamp=snapshot_moment,
+                    confidence=CONFIDENCE_APPROXIMATE,
+                    onset=onset,
+                )
+                continue
+            if not transition:
+                continue
             emit(
                 reason="NodeReadyTransition" if ready else "NodeNotReadyTransition",
                 event_type="Normal" if ready else "Warning",
@@ -219,20 +287,48 @@ def _normalise_node(doc: dict, ident: dict, emit) -> None:
                 ),
                 timestamp=transition,
                 confidence=CONFIDENCE_APPROXIMATE,
+                onset=onset,
             )
         elif ctype in _NODE_PRESSURE_CONDITIONS and cstatus == "True":
+            if transition:
+                emit(
+                    reason=f"Node{ctype}",
+                    event_type="Warning",
+                    message=_truncate(f"Node {name} {ctype}=True: {message}"),
+                    timestamp=transition,
+                    confidence=CONFIDENCE_EXPLICIT,
+                    onset=onset,
+                )
+            elif snapshot_moment:
+                # Current status with unknown onset: retain the finding,
+                # never claim the fallback timestamp is the incident start.
+                emit(
+                    reason=f"Node{ctype}",
+                    event_type="Warning",
+                    message=_truncate(
+                        f"Node {name} {ctype}=True "
+                        f"(onset unknown; reported without lastTransitionTime): "
+                        f"{message}"
+                    ),
+                    timestamp=snapshot_moment,
+                    confidence=CONFIDENCE_APPROXIMATE,
+                    onset=ONSET_UNKNOWN,
+                )
+        elif ctype in _NODE_PRESSURE_CONDITIONS and cstatus == "False" and transition:
             emit(
-                reason=f"Node{ctype}",
-                event_type="Warning",
-                message=_truncate(f"Node {name} {ctype}=True: {message}"),
+                reason=_NODE_CLEARANCE_REASONS[ctype],
+                event_type="Normal",
+                message=_truncate(f"Node {name} {ctype}=False: {message}"),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
+                onset=onset,
             )
 
     spec = doc.get("spec") or {}
     if spec.get("unschedulable"):
         # The cordon flag carries no timestamp of its own; fall back to the
-        # Ready transition, then object creation. Hence approximate.
+        # Ready transition, then object creation. Hence approximate and
+        # onset=unknown: neither timestamp is the actual cordon time.
         timestamp = ready_transition or _rfc3339(ident.get("creationTimestamp"))
         if timestamp:
             emit(
@@ -241,6 +337,7 @@ def _normalise_node(doc: dict, ident: dict, emit) -> None:
                 message=f"Node {name} is marked unschedulable",
                 timestamp=timestamp,
                 confidence=CONFIDENCE_APPROXIMATE,
+                onset=ONSET_UNKNOWN,
             )
 
 
@@ -291,21 +388,43 @@ def _normalise_cluster_version(doc: dict, ident: dict, emit) -> None:
                     confidence=CONFIDENCE_EXPLICIT,
                 )
 
-    for condition in _conditions(status):
+    conditions = _conditions(status)
+    snapshot_moment = _snapshot_moment(conditions, ident)
+    for condition in conditions:
         ctype, cstatus, transition, message, creason = _condition_fields(condition)
-        if not transition:
-            continue
         if ctype == "Failing" and cstatus == "True":
+            timestamp = transition or snapshot_moment
+            if not timestamp:
+                continue
             emit(
                 reason="ClusterVersionFailing",
                 event_type="Warning",
                 message=_truncate(
                     f"Cluster version failing ({creason or 'unknown'}): {message}"
                 ),
+                timestamp=timestamp,
+                confidence=(
+                    CONFIDENCE_EXPLICIT
+                    if transition
+                    else CONFIDENCE_APPROXIMATE
+                ),
+                onset=(
+                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
+                ),
+            )
+        elif ctype == "Failing" and cstatus == "False" and transition:
+            emit(
+                reason="ClusterVersionNotFailing",
+                event_type="Normal",
+                message=_truncate(f"Cluster version not failing: {message}"),
                 timestamp=transition,
                 confidence=CONFIDENCE_EXPLICIT,
+                onset=ONSET_CONDITION_TRANSITION,
             )
         elif ctype == "Upgradeable" and cstatus == "False":
+            timestamp = transition or snapshot_moment
+            if not timestamp:
+                continue
             emit(
                 reason="ClusterNotUpgradeable",
                 event_type="Warning",
@@ -314,17 +433,27 @@ def _normalise_cluster_version(doc: dict, ident: dict, emit) -> None:
                 message=_truncate(
                     f"Cluster not upgradeable ({creason or 'unknown'}): {message}"
                 ),
-                timestamp=transition,
-                confidence=CONFIDENCE_EXPLICIT,
+                timestamp=timestamp,
+                confidence=(
+                    CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
+                ),
+                onset=(
+                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
+                ),
             )
 
 
 def _normalise_cluster_operator(doc: dict, ident: dict, emit) -> None:
     """Emit operator health transitions.
 
-    Only off-nominal states are emitted (Degraded=True, Available=False,
-    Progressing=True).  Emitting steady-state healthy operators would add
-    one inert entity per operator to every run.
+    Off-nominal states (Degraded=True, Available=False, Progressing=True)
+    are emitted as before. Nominal counterparts (Degraded=False,
+    Available=True) now emit ``ClusterOperatorNotDegraded`` /
+    ``ClusterOperatorAvailable`` so the Step 7 condition-recovery map has
+    snapshot evidence to clear a historical warning with, instead of
+    depending on a matching retained Event. An operator with only nominal
+    conditions therefore appears as a normal-tier entity; that is the
+    honest report of the snapshot.
 
     TODO(deferred): operator-to-node correlation. A degraded operator is
     often downstream of a node restart or pool rollout, but modelling that
@@ -335,28 +464,71 @@ def _normalise_cluster_operator(doc: dict, ident: dict, emit) -> None:
     """
     status = doc.get("status") or {}
     name = ident["name"]
+    conditions = _conditions(status)
+    snapshot_moment = _snapshot_moment(conditions, ident)
 
-    for condition in _conditions(status):
+    for condition in conditions:
         ctype, cstatus, transition, message, _creason = _condition_fields(condition)
-        if not transition:
-            continue
 
         if ctype == "Degraded" and cstatus == "True":
-            reason, event_type = "ClusterOperatorDegraded", "Warning"
+            timestamp = transition or snapshot_moment
+            if not timestamp:
+                continue
+            emit(
+                reason="ClusterOperatorDegraded",
+                event_type="Warning",
+                message=_truncate(f"Operator {name} {ctype}={cstatus}: {message}"),
+                timestamp=timestamp,
+                confidence=(
+                    CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
+                ),
+                onset=(
+                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
+                ),
+            )
+        elif ctype == "Degraded" and cstatus == "False" and transition:
+            emit(
+                reason="ClusterOperatorNotDegraded",
+                event_type="Normal",
+                message=_truncate(f"Operator {name} {ctype}={cstatus}: {message}"),
+                timestamp=transition,
+                confidence=CONFIDENCE_EXPLICIT,
+                onset=ONSET_CONDITION_TRANSITION,
+            )
         elif ctype == "Available" and cstatus == "False":
-            reason, event_type = "ClusterOperatorUnavailable", "Warning"
-        elif ctype == "Progressing" and cstatus == "True":
-            reason, event_type = "ClusterOperatorProgressing", "Normal"
-        else:
-            continue
-
-        emit(
-            reason=reason,
-            event_type=event_type,
-            message=_truncate(f"Operator {name} {ctype}={cstatus}: {message}"),
-            timestamp=transition,
-            confidence=CONFIDENCE_EXPLICIT,
-        )
+            timestamp = transition or snapshot_moment
+            if not timestamp:
+                continue
+            emit(
+                reason="ClusterOperatorUnavailable",
+                event_type="Warning",
+                message=_truncate(f"Operator {name} {ctype}={cstatus}: {message}"),
+                timestamp=timestamp,
+                confidence=(
+                    CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
+                ),
+                onset=(
+                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
+                ),
+            )
+        elif ctype == "Available" and cstatus == "True" and transition:
+            emit(
+                reason="ClusterOperatorAvailable",
+                event_type="Normal",
+                message=_truncate(f"Operator {name} {ctype}={cstatus}: {message}"),
+                timestamp=transition,
+                confidence=CONFIDENCE_EXPLICIT,
+                onset=ONSET_CONDITION_TRANSITION,
+            )
+        elif ctype == "Progressing" and cstatus == "True" and transition:
+            emit(
+                reason="ClusterOperatorProgressing",
+                event_type="Normal",
+                message=_truncate(f"Operator {name} {ctype}={cstatus}: {message}"),
+                timestamp=transition,
+                confidence=CONFIDENCE_EXPLICIT,
+                onset=ONSET_CONDITION_TRANSITION,
+            )
 
 
 def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
@@ -373,57 +545,77 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
     if isinstance(configuration, dict):
         config_name = str(configuration.get("name") or "")
 
-    degraded_condition_seen = False
+    degraded_condition_true = False
+    degraded_transition = ""
+    conditions = _conditions(status)
     rollout_transition = ""
-    for condition in _conditions(status):
+    for condition in conditions:
         ctype, cstatus, transition, message, _creason = _condition_fields(condition)
-        if not transition or cstatus != "True":
-            continue
 
-        if ctype in ("Updated", "Updating") and transition > rollout_transition:
-            rollout_transition = transition
 
-        if ctype == "Updated":
-            emit(
-                reason="MachineConfigPoolUpdated",
-                event_type="Normal",
-                message=_truncate(
-                    f"Pool {name} updated: {updated_count}/{machine_count} "
-                    f"machines on {config_name or 'current config'} "
-                    f"({ready_count} ready)"
-                ),
-                timestamp=transition,
-                confidence=CONFIDENCE_EXPLICIT,
+        if ctype in ("Updated", "Updating") and cstatus == "True" and transition:
+            if transition > rollout_transition:
+                rollout_transition = transition
+
+        if ctype in ("Updated", "Updating") and cstatus == "True" and transition:
+            if ctype == "Updated":
+                emit(
+                    reason="MachineConfigPoolUpdated",
+                    event_type="Normal",
+                    message=_truncate(
+                        f"Pool {name} updated: {updated_count}/{machine_count} "
+                        f"machines on {config_name or 'current config'} "
+                        f"({ready_count} ready)"
+                    ),
+                    timestamp=transition,
+                    confidence=CONFIDENCE_EXPLICIT,
+                    onset=ONSET_CONDITION_TRANSITION,
+                )
+            else:
+                emit(
+                    reason="MachineConfigPoolUpdating",
+                    event_type="Normal",
+                    message=_truncate(
+                        f"Pool {name} updating: {updated_count}/{machine_count} "
+                        f"machines updated, {ready_count} ready. {message}"
+                    ),
+                    timestamp=transition,
+                    confidence=CONFIDENCE_EXPLICIT,
+                    onset=ONSET_CONDITION_TRANSITION,
+                )
+        elif ctype == "Degraded" and cstatus == "True":
+            degraded_condition_true = True
+            degraded_transition = transition
+            timestamp = transition or (
+                rollout_transition or _rfc3339(ident.get("creationTimestamp"))
             )
-        elif ctype == "Updating":
-            emit(
-                reason="MachineConfigPoolUpdating",
-                event_type="Normal",
-                message=_truncate(
-                    f"Pool {name} updating: {updated_count}/{machine_count} "
-                    f"machines updated, {ready_count} ready. {message}"
-                ),
-                timestamp=transition,
-                confidence=CONFIDENCE_EXPLICIT,
-            )
-        elif ctype == "Degraded":
-            degraded_condition_seen = True
+            if not timestamp:
+                continue
             emit(
                 reason="MachineConfigPoolDegraded",
                 event_type="Warning",
                 message=_truncate(
                     f"Pool {name} degraded: {degraded_count} machine(s). {message}"
                 ),
-                timestamp=transition,
-                confidence=CONFIDENCE_EXPLICIT,
+                timestamp=timestamp,
+                confidence=(
+                    CONFIDENCE_EXPLICIT if transition else CONFIDENCE_APPROXIMATE
+                ),
+                onset=(
+                    ONSET_CONDITION_TRANSITION if transition else ONSET_UNKNOWN
+                ),
             )
+        elif ctype == "Degraded" and cstatus != "True":
+            degraded_transition = transition
 
     # The counters are the authoritative "active operation" signal: a
     # snapshot can hold degraded machines while the Degraded condition is
     # absent or carries no transition time. Emit on the count alone then,
     # with the best timestamp available (rollout transition, else object
-    # creation) and approximate confidence, since the timing is inferred.
-    if degraded_count and not degraded_condition_seen:
+    # creation) and approximate confidence, since the timing is inferred
+    # and must not be read as the incident onset.
+    degraded_active = degraded_condition_true or bool(degraded_count)
+    if degraded_count and not degraded_condition_true:
         timestamp = rollout_transition or _rfc3339(ident.get("creationTimestamp"))
         if timestamp:
             emit(
@@ -435,6 +627,34 @@ def _normalise_machine_config_pool(doc: dict, ident: dict, emit) -> None:
                 ),
                 timestamp=timestamp,
                 confidence=CONFIDENCE_APPROXIMATE,
+                onset=ONSET_UNKNOWN,
+            )
+
+    # Clearance: only when the snapshot shows no degradation at all --
+    # neither the condition nor the count. A later ``Updated`` condition
+    # must NOT clear an active degradation (the snapshot itself
+    # contradicts that), so MachineConfigPoolUpdated is not a recovery
+    # reason for MachineConfigPoolDegraded.
+    if not degraded_active:
+        timestamp = degraded_transition or rollout_transition
+        onset = (
+            ONSET_CONDITION_TRANSITION if degraded_transition else ONSET_UNKNOWN
+        )
+        if not timestamp:
+            timestamp = _rfc3339(ident.get("creationTimestamp"))
+        if timestamp:
+            emit(
+                reason="MachineConfigPoolNotDegraded",
+                event_type="Normal",
+                message=_truncate(
+                    f"Pool {name} not degraded: {degraded_count or 0} "
+                    f"machine(s) degraded, {ready_count} ready"
+                ),
+                timestamp=timestamp,
+                confidence=(
+                    CONFIDENCE_EXPLICIT if degraded_transition else CONFIDENCE_APPROXIMATE
+                ),
+                onset=onset,
             )
 
 
@@ -484,9 +704,13 @@ def _make_emitter(events: List[dict], kind: str, ident: dict, entry: dict):
         message: str,
         timestamp: str,
         confidence: str,
+        onset: str = ONSET_CONDITION_TRANSITION,
     ) -> None:
-        # A condition with no transition time cannot be placed on a
-        # timeline; dropping it beats inventing an ordering.
+        # A condition with no placement timestamp at all (no transition,
+        # no snapshot moment, no creation time) still cannot be ordered;
+        # dropping it beats inventing an ordering. Normalisers that retain
+        # a transition-less condition pass a fallback timestamp themselves
+        # together with onset=ONSET_UNKNOWN.
         if not timestamp:
             return
         events.append(
@@ -501,6 +725,7 @@ def _make_emitter(events: List[dict], kind: str, ident: dict, entry: dict):
                 confidence=confidence,
                 source_file=source_file,
                 collection_id=collection_id,
+                onset=onset,
             )
         )
 
@@ -547,17 +772,21 @@ def run(
 
     by_kind: Dict[str, int] = {}
     by_confidence: Dict[str, int] = {}
+    by_onset: Dict[str, int] = {}
     for event in events:
         event_kind = event["involvedObject"]["kind"]
         by_kind[event_kind] = by_kind.get(event_kind, 0) + 1
         conf = event["_synthetic_confidence"]
         by_confidence[conf] = by_confidence.get(conf, 0) + 1
+        onset = event.get("_synthetic_onset") or ONSET_CONDITION_TRANSITION
+        by_onset[onset] = by_onset.get(onset, 0) + 1
 
     report = {
         "documents_in": len(documents),
         "events_out": len(events),
         "events_by_kind": dict(sorted(by_kind.items())),
         "events_by_confidence": dict(sorted(by_confidence.items())),
+        "events_by_onset": dict(sorted(by_onset.items())),
         "uid_index_size": len(uid_index),
         "skipped_kinds": dict(sorted(skipped_kinds.items())),
     }
