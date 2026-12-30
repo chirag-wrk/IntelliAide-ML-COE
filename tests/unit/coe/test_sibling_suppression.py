@@ -340,9 +340,13 @@ def test_workload_group_cards_group_by_verified_owner():
     multi = [c for c in cards if len(c["entity_keys"]) > 1]
     assert len(multi) == 1
     card = multi[0]
-    # group_key is the owner's identity (UID-bearing, N05); the display
-    # label keeps the short namespace/kind/name form.
-    assert card["group_key"] == "demo-storage/Deployment/demo-db-0#uid=dep-uid-1"
+    # group_key is the owner's identity: namespaced with "workload:" so
+    # it can never equal an entity key (R05), and UID-bearing (N05).
+    # The display label keeps the short namespace/kind/name form.
+    assert (
+        card["group_key"]
+        == "workload:demo-storage/Deployment/demo-db-0#uid=dep-uid-1"
+    )
     assert card["label"] == "demo-storage/Deployment/demo-db-0"
     assert card["ownership_confidence"] == "direct"
     assert sorted(card["entity_keys"]) == sorted(eks)

@@ -25,7 +25,7 @@ from intelliaide.coe.step3_entity.ownership import (
     verified_workload,
     workload_fully_available,
 )
-from intelliaide.coe.step3_entity.workload_groups import build_workload_groups
+from intelliaide.coe.step3_entity.workload_groups import group_identity
 from intelliaide.coe.step7_combine.combine_outputs import (
     _apply_sibling_suppression,
     _workload_group_cards,
@@ -453,15 +453,19 @@ def test_n05a_distinct_owner_uids_export_distinct_group_keys():
     assert {c["label"] for c in cards} == {"demo/Job/batch"}
 
 
-def test_n05b_step3_keeps_distinct_owner_uids_apart():
+def test_n05b_identity_keeps_distinct_owner_uids_apart():
+    """The shared identity rule separates same-named owners."""
     index = build_ownership_index(SAME_NAME_JOB_DOCS, [])
-    buckets = {
-        K1: [{"display_name": "Pod/p1", "namespace": "demo"}],
-        K2: [{"display_name": "Pod/p2", "namespace": "demo"}],
+    identities = {
+        group_identity(
+            "",
+            (resolve_pod(index, "demo", name, uid) or {}).get("owner"),
+            ek,
+            "demo",
+        )
+        for name, uid, ek in (("p1", "p1", K1), ("p2", "p2", K2))
     }
-    groups = build_workload_groups(buckets, {}, index)
-    assert len(groups) == 2
-    assert all(len(members) == 1 for members in groups.values())
+    assert len(identities) == 2
 
 
 def test_n05_same_owner_uid_still_shares_one_group():
@@ -482,14 +486,9 @@ def test_n05_same_owner_uid_still_shares_one_group():
         index, {K1: "demo", K2: "demo"},
     )
     assert len(cards) == 1 and len(cards[0]["entity_keys"]) == 2
-    groups = build_workload_groups(
-        {K1: [{"display_name": "Pod/p1", "namespace": "demo"}],
-         K2: [{"display_name": "Pod/p2", "namespace": "demo"}]},
-        {}, index,
-    )
-    assert len(groups) == 1
-    # Step 3 and step 7 agree on the identity.
-    assert list(groups) == [cards[0]["group_key"]]
+    # The card key is the shared identity rule's output.
+    owner = (resolve_pod(index, "demo", "p1", "p1") or {}).get("owner")
+    assert cards[0]["group_key"] == group_identity("", owner, K1, "demo")
 
 
 # ── N06 — a Job is not resolved through a same-named Pod ────────────────
@@ -507,15 +506,15 @@ def test_n06_job_entity_is_not_grouped_under_a_pods_owner():
     )
     job_ek = "demo/Job/old#novuid"
     pod_ek = "demo/Pod/old#uid=pod-old-uid"
-    groups = build_workload_groups(
-        {
-            job_ek: [{"display_name": "Job/old", "namespace": "demo"}],
-            pod_ek: [{"display_name": "Pod/old", "namespace": "demo"}],
-        },
-        {}, index,
+    # Non-pod entities never resolve through the pod index, and the
+    # workload identity is namespaced, so a Job entity key can never
+    # equal the group key of a Pod's owner (R05).
+    owner = (resolve_pod(index, "demo", "old", "pod-old-uid") or {}).get("owner")
+    pod_identity = group_identity("", owner, pod_ek, "demo")
+    assert pod_identity != job_ek
+    assert pod_identity.startswith("workload:demo/Deployment/web")
+    cards = _workload_group_cards(
+        {"requires_attention": {pod_ek: _failed()}, "investigate": {}, "normal": {}},
+        index, {pod_ek: "demo"},
     )
-    # The Job keeps its own key; only the Pod joins the Deployment group.
-    assert groups[job_ek] == [job_ek]
-    pod_group = next(k for k, v in groups.items() if pod_ek in v)
-    assert pod_group != job_ek
-    assert pod_group.startswith("demo/Deployment/web")
+    assert cards[0]["group_key"] == pod_identity

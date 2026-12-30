@@ -479,60 +479,67 @@ def _resolve_event_fallback(
                 continue
             matches = compatible
 
-        # Consistent timestamps and unambiguous identity: only candidates
-        # inside the tolerance window count, every surviving candidate
-        # must point at one owner identity, and the earliest is selected.
-        # Checking "any candidate is consistent" and then taking
-        # ``stamped[0]`` made the resolved owner depend on event order: a
-        # stale out-of-window event could win purely by being first.
-        pod_first = _pod_first_event_ts(events, namespace, pod_name)
-        if pod_first is None:
-            continue
-        valid = [
-            m
-            for m in matches
-            if m["timestamp"] is not None
-            and abs((m["timestamp"] - pod_first).total_seconds())
-            <= _FALLBACK_TIMESTAMP_TOLERANCE_SECONDS
-        ]
-        if not valid:
-            continue
-
-        # One creation event covers one Pod object. A reused name can
-        # hold several lifecycles (p1 at 10:00 and p1 at 15:00 are two
-        # pods); the creation evidence must only be applied when exactly
-        # one UID-bearing lifecycle sits inside the tolerance window of
-        # it. Otherwise the later pod would inherit the earlier pod's
-        # owner through a shared, UID-less index entry.
-        created_at = min(m["timestamp"] for m in valid)
+        # Lifecycles first, then the creation events that cover them.
+        # Measuring every candidate against "the name's earliest event"
+        # discarded valid evidence as soon as the name had been used
+        # before: a Job creating p1 at 15:00 was compared with a
+        # *different* p1 from 10:00, fell outside the tolerance window
+        # and resolved to nothing. Each creation event is matched to the
+        # Pod object it actually covers.
         lifecycles = _pod_lifecycles(events, namespace, pod_name)
         identified = [
             life
             for life in lifecycles
             if life["uid"] and life["first_seen"] is not None
         ]
-        nearby = [
-            life
-            for life in identified
-            if abs((life["first_seen"] - created_at).total_seconds())
-            <= _FALLBACK_TIMESTAMP_TOLERANCE_SECONDS
-        ]
+        stamped = [m for m in matches if m["timestamp"] is not None]
+        if not stamped:
+            continue
+
         if identified:
-            if len(nearby) != 1:
-                entry["ownership_evidence"] = (
-                    "ambiguous Pod lifecycles for the creation event: "
-                    f"{len(nearby)} within "
-                    f"{_FALLBACK_TIMESTAMP_TOLERANCE_SECONDS}s"
-                )
+            # Pair each creation event with the single lifecycle it can
+            # cover; the association is only used when exactly one
+            # creation event and one lifecycle agree.
+            pairs = [
+                (m, life)
+                for m in stamped
+                for life in identified
+                if abs((life["first_seen"] - m["timestamp"]).total_seconds())
+                <= _FALLBACK_TIMESTAMP_TOLERANCE_SECONDS
+            ]
+            covered_uids = {life["uid"] for _m, life in pairs}
+            if len(covered_uids) != 1:
+                if covered_uids:
+                    entry["ownership_evidence"] = (
+                        "ambiguous Pod lifecycles for the creation event: "
+                        f"{len(covered_uids)} within "
+                        f"{_FALLBACK_TIMESTAMP_TOLERANCE_SECONDS}s"
+                    )
                 continue
-            covered_uid = nearby[0]["uid"]
+            covered_uid = next(iter(covered_uids))
+            # The index entry is per (namespace, name). When it already
+            # describes a different Pod object, this evidence is not
+            # about that object and must not be written onto it.
             if entry["uid"] and entry["uid"] != covered_uid:
                 continue
-        elif len(lifecycles) > 1:
-            # Several UID-less lifecycles: nothing distinguishes them.
-            continue
+            valid = [m for m, _life in pairs]
         else:
+            # No UID anywhere for this name: fall back to the name's own
+            # first event, and only when a single lifecycle exists.
+            if len(lifecycles) > 1:
+                continue
+            pod_first = _pod_first_event_ts(events, namespace, pod_name)
+            if pod_first is None:
+                continue
+            valid = [
+                m
+                for m in stamped
+                if abs((m["timestamp"] - pod_first).total_seconds())
+                <= _FALLBACK_TIMESTAMP_TOLERANCE_SECONDS
+            ]
             covered_uid = entry["uid"]
+        if not valid:
+            continue
         identities = {
             (m["owner_kind"], m["owner_name"], m["owner_uid"]) for m in valid
         }

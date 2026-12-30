@@ -56,6 +56,7 @@ from intelliaide.coe.entity_keys import (
     parse_entity_key,
     pod_name_from_entity_key,
 )
+from intelliaide.coe.recovery import recovery_follows_failure, step_datetime
 
 # ── Severity classification ─────────────────────────────────────────────
 
@@ -319,29 +320,10 @@ def _counts_as_warning(step: dict, rules: dict) -> bool:
     return _reason_in(step.get("reason", ""), rules["hard_failure"])
 
 
-def _step_datetime(step: dict, prefer_last: bool = True) -> Optional[datetime]:
-    """Parse a chain step's timestamp (last_seen preferred by default)."""
-    if prefer_last:
-        value = step.get("last_seen") or step.get("first_seen") or ""
-    else:
-        value = step.get("first_seen") or step.get("last_seen") or ""
-    return _parse_timestamp(value)
-
-
-def _recovery_follows_failure(warn_step: dict, recovery_step: dict) -> bool:
-    """True when the recovery demonstrably post-dates the last failure seen.
-
-    Compares the recovery's first observation against the warning's last
-    occurrence: a recovery landing inside an aggregated failure interval
-    (warning 09:00–11:00, recovery 10:00) does not clear it. When either
-    side lacks a parsable timestamp there is nothing to compare, so chain
-    position is the only evidence and the positional verdict stands.
-    """
-    warn_ts = _step_datetime(warn_step)
-    recovery_ts = _step_datetime(recovery_step, prefer_last=False)
-    if warn_ts is None or recovery_ts is None:
-        return True
-    return recovery_ts > warn_ts
+# The temporal recovery rule is shared with step 8 (see coe.recovery):
+# both steps answer "did this warning recover?" and must not drift.
+_step_datetime = step_datetime
+_recovery_follows_failure = recovery_follows_failure
 
 
 def _find_recovery_step(
@@ -753,7 +735,13 @@ def _owner_group_for_pod(
     owner = pod_entry.get("owner") or {}
     if owner.get("kind") not in _SUPERSEDE_OWNER_KINDS:
         return None
-    return owner_group_key(owner), pod_entry
+    # The cluster comes from the entity key, which always carries it when
+    # one is configured -- not from the ownership index, whose cluster id
+    # is empty in a default run (pipeline.cluster_id is optional). Peers
+    # of different clusters must never share a suppression group: a Ready
+    # pod in one cluster cannot clear another cluster's failure.
+    cluster_id = parsed.cluster_id if parsed else ""
+    return (cluster_id,) + owner_group_key(owner), pod_entry
 
 
 def _find_superseding_installer(
@@ -859,14 +847,17 @@ def _apply_sibling_suppression(
                 continue
             inst = _parse_installer_pod(pod)
             if inst and ns:
-                group_key = f"{ns}/{inst['node']}"
+                # Installer revisions are compared within one cluster.
+                parsed_ek = parse_entity_key(ek)
+                cluster_id = parsed_ek.cluster_id if parsed_ek else ""
+                group_key = f"{cluster_id}|{ns}/{inst['node']}"
                 installer_groups.setdefault(group_key, []).append((ek, ent))
 
     superseded_count = 0
     to_move: List[Tuple[str, str, dict]] = []
 
     for gkey, peers in owner_groups.items():
-        _ns, owner_kind, _owner_uid, owner_name = gkey
+        _cluster, _ns, owner_kind, _owner_uid, owner_name = gkey
         # Group-level check: the owner workload must have achieved its
         # desired replica availability, otherwise every failure in the
         # group is retained (the workload is still short of replicas).
@@ -1062,27 +1053,23 @@ def _workload_group_cards(
             ):
                 owner = entry.get("owner") or None
             if owner:
-                # Group by the owner's own identity: namespace/kind/name
-                # is a display label two same-named owners share, so the
-                # UID (and cluster) decide membership.
-                gkey = (cluster_id,) + owner_group_key(owner)
                 label = (
                     f"{owner.get('namespace') or ns}/{owner.get('kind')}/"
                     f"{owner.get('name')}"
                 )
             else:
                 confidence = "unknown"
-                # The full entity key keeps distinct pod lifecycles apart:
-                # two unowned pods sharing a namespace and name are
-                # separate objects (different UIDs) and must never share
-                # one card on the name alone.
-                gkey = (cluster_id, "", "Pod", "", ek)
                 label = f"{ns or 'unknown'}/Pod/{pod}"
-            # Exported identity, unique per card and shared with step 3
-            # grouping; the short label stays available for display.
+            # One identity, used both to bucket the cards and as the
+            # exported group_key. A parallel grouping tuple merged
+            # owners whose UID was empty -- the tuple collapsed to
+            # (cluster, ns, kind, "", name) for both -- while the
+            # exported key fell back to the entity key, so the surviving
+            # card's identity depended on input order. group_identity
+            # applies that fallback *before* anything is merged.
             card_key = group_identity(cluster_id, owner, ek, ns)
             card = groups.setdefault(
-                gkey,
+                card_key,
                 {
                     "group_key": card_key,
                     "label": label,

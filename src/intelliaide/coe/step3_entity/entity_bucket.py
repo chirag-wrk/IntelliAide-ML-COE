@@ -3,14 +3,20 @@ Step 3 -- Entity Bucket
 
 Group enriched events by entity_key.
 Optionally filter to specific kinds (Pod, Node, PVC).
-Records inclusion stats and workload / precision metadata on cfg.
+Records inclusion stats and relationship / precision metadata on cfg.
+
+Workload grouping is *not* done here: step 7 builds the one exported
+grouping view from verified ownership. A second map was previously
+written to ``cfg["_workload_groups"]`` that no step ever read, and
+recomputing the identity rule in two places let the two views drift
+(same owner resolved to different group keys). The rule now lives in
+``step3_entity.workload_groups.group_identity`` with a single caller.
 """
 
 from collections import defaultdict
 from typing import Any, Dict, List
 
 from intelliaide.coe.step3_entity.relationships import build_entity_relationships
-from intelliaide.coe.step3_entity.workload_groups import build_workload_groups
 
 
 def _involved_kind(event: dict) -> str:
@@ -60,9 +66,6 @@ def run(events: List[Dict[str, Any]], cfg: dict) -> Dict[str, List[Dict[str, Any
         "included_total": sum(included_by_kind.values()),
         "excluded_total": sum(excluded_by_kind.values()),
     }
-    cfg["_workload_groups"] = build_workload_groups(
-        bucket_dict, cfg, cfg.get("_ownership_index")
-    )
     cfg["_entity_relationships"] = build_entity_relationships(bucket_dict)
     cfg["_sort_precision_warnings"] = _precision_warnings(bucket_dict)
 

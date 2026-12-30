@@ -71,6 +71,7 @@ from intelliaide.coe.step7_combine.combine_outputs import (
     DEFAULT_WARNINGS_IGNORE_AFTER_TERMINAL,
 )
 from intelliaide.coe.entity_keys import parse_entity_key
+from intelliaide.coe.recovery import recovery_follows_failure
 from intelliaide.coe.step9_export.chronology_exports import write_coe_json
 
 # "Successfully assigned <ns>/<pod> to <node>".
@@ -354,6 +355,13 @@ def _episode_actionable(
     recovered inside its episode makes the episode an operation, so a
     later active warning on the same node cannot resurrect an earlier
     resolved episode in review.
+
+    Recovery is judged with the same temporal rule step 7 uses
+    (``coe.recovery``): the recovery must start strictly after the
+    warning's last occurrence. A set intersection over later reasons
+    treated a NodeReady at 10:00 as clearing a warning that went on
+    until 11:00, so step 7 kept the node in ``investigate`` while this
+    step reported a resolved operation and no warning to review.
     """
     actionable: Set[str] = set()
     for index, row in enumerate(episode):
@@ -365,8 +373,12 @@ def _episode_actionable(
         accepted = rules["condition_recovery"].get(reason)
         if accepted is None:
             accepted = rules["happy"]
-        later_reasons = {later.get("reason") or "" for later in episode[index + 1 :]}
-        if later_reasons & accepted:
+        recovered = any(
+            (later.get("reason") or "") in accepted
+            and recovery_follows_failure(row, later)
+            for later in episode[index + 1 :]
+        )
+        if recovered:
             continue
         actionable.add(reason)
     return sorted(actionable)
